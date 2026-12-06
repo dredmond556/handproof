@@ -71,3 +71,11 @@ What these can't cover: real email delivery, and Supabase's own servers and file
 
 - The site is installable (manifest, service worker, icons). `tests/pwa.js` checks it. The service worker never caches Supabase calls.
 - Blocking: a signed-in person can block someone from a comment or their writer page, and undo it under Account. Blocked people are hidden from the blocker (comments, Browse, Artists) and can't comment on the blocker's work. Blocking is silent. Covered by `tests/sqltest7.js` and `tests/blocks.js`.
+
+## Classes
+
+A teacher creates a class (`#/classes`) and gives students its 8-character code or join link. The teacher adds assignments; a student starts one, writes it in the normal editor, and submits it. The piece is recorded exactly like any other, but its visibility is `private`: only the student and the teacher of that class can open it (`get_public_piece` and `verify_chain` check this), it never appears in Browse, Artists or a public profile, it can't be commented on, reacted to, reported or made public, and once submitted it can't be edited or deleted. The teacher's table shows each student's status, word count, active time and pasted text, and opens the full replay.
+
+Privacy choices worth knowing: students choose the name their teacher sees when they join; teachers never see emails or unsubmitted drafts; a student can leave a class (which removes the teacher's access to what they submitted) and a teacher can remove a student; deleting an account deletes the classes it teaches. Join codes are guessed against a rate limit (15 wrong codes per hour). SQL is Part 10 of `supabase/schema.sql`; tests are `tests/sqltest8.js` and `tests/classes.js`.
+
+What it does not do yet: an assignment draft lives in the browser where it was started (the editor can't resume from the server), teachers can't grade or comment, and there's no school-wide admin, roster import or LMS sign-in. A school will also want Terms and Privacy that cover student data (FERPA and similar), which needs a lawyer.

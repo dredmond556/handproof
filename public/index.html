@@ -243,6 +243,12 @@
   .rowitem a{font-weight:600;}
   .rowitem.wfile{display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px;}
   .rowitem.wfile>span:first-child{flex:1 1 220px; min-width:0; overflow-wrap:anywhere; display:flex; align-items:center; gap:12px;}
+  .rowitem.three{grid-template-columns:1fr 150px 130px;}
+  .rowitem.sub{grid-template-columns:minmax(0,1.3fr) 150px 80px 90px 190px 60px;}
+  .codebox{display:inline-block; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:28px; font-weight:700; letter-spacing:.14em; background:var(--surface); border-radius:8px; padding:10px 16px; user-select:all;}
+  .crumb{margin:26px 0 0; font-size:15px; color:var(--stone);}
+  .instr{white-space:pre-wrap; background:var(--surface); border-radius:8px; padding:14px 16px; margin:0 0 18px; max-width:640px;}
+  h2.sect{margin-top:34px;}
   .work-top{margin-top:30px;}
   .feedback{margin-top:34px;}
   .react{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:12px 0 26px;}
@@ -310,6 +316,7 @@
     .stats > .stat:last-child:nth-child(odd){grid-column:1/-1;}
     .rowitem{grid-template-columns:1fr auto; row-gap:4px;}
     .rowitem .hide-s{display:none;}
+    .rowitem.three,.rowitem.sub{grid-template-columns:1fr auto;}
     .filters input{margin-left:0; width:100%;}
     .craft-panel{padding:20px;}
     .rp-text{padding:18px 16px 22px;}
@@ -541,7 +548,7 @@ function renderNav(){
     : (CONFIG.url && /^https?:$/.test(location.protocol)
         ? 'Accounts are unavailable right now, so pieces and drafts stay in this browser and are not uploaded.'
         : 'Pieces and drafts stay in this browser and are never uploaded.'))+
-    ' <span class="foot-links"><a href="#/terms">Terms</a> <a href="#/privacy">Privacy</a></span>';
+    ' <span class="foot-links"><a href="#/classes">Classes</a> <a href="#/terms">Terms</a> <a href="#/privacy">Privacy</a></span>';
 }
 var TERMS_VERSION='2026-11-12', recovering=false;
 function onEditor(){ return (location.hash||'').indexOf('#/write')===0; }
@@ -551,15 +558,17 @@ function initAuth(){
   Promise.resolve(sb.auth.getSession()).then(function(r){
     user=(r&&r.data&&r.data.session&&r.data.session.user)||null;
     authReady=true;
+    if(user && goPendingJoin()) return;
     if(arrival==='signin' && user){ arrivalNote='Email confirmed. You’re signed in.'; arrival=''; renderNav(); if(location.hash!=='#/account') location.hash='#/account'; else route(); return; }
     if(arrival==='error'){ arrival=''; renderNav(); if(location.hash!=='#/account') location.hash='#/account'; else route(); return; }
-    renderNav(); if(!onEditor()) route();
+    renderNav(); if(!onEditor() || (draft&&draft.assignment)) route();
   },function(){ authReady=true; if(!onEditor()) route(); });
   sb.auth.onAuthStateChange(function(ev,s){
     var nu=(s&&s.user)||null, changed=(nu&&nu.id)!==(user&&user.id);
     user=nu; renderNav();
     if(ev==='PASSWORD_RECOVERY'){ recovering=true; if(location.hash==='#/account') route(); else location.hash='#/account'; return; }
-    if(changed && !onEditor()) route();
+    if(changed && nu && goPendingJoin()) return;
+    if(changed && (!onEditor() || (draft&&draft.assignment))) route();
   });
 }
 function cloudPiece(r){
@@ -843,6 +852,12 @@ function viewLanding(){
     '</ol>'+
   '</section>'+
   '<section class="block wrap">'+
+    '<h2>For teachers</h2>'+
+    '<p>Give an assignment and have students write it in Handproof. You get each submission with a replay of how it was written: the pace, the rewrites, anything pasted in. Nothing is public. Only you and the student can open it.</p>'+
+    '<p class="muted">It shows how the work was typed, not whose ideas it holds, so treat it as a reason to talk to a student, not as proof.</p>'+
+    '<p style="margin-top:16px"><a class="btn" href="#/classes">Set up a class</a></p>'+
+  '</section>'+
+  '<section class="block wrap">'+
     '<h2>Each kind of work leaves a different kind of record</h2>'+
     '<p>Writing is recorded live as you type. Art, photos, music and film are made in other tools, so you upload the files from each stage and Handproof stamps them with its own clock. Acting is planned.</p>'+
     '<div class="crafts">'+
@@ -929,7 +944,16 @@ function viewLanding(){
 function viewEditor(){
   document.title='Write · Handproof';
   var fresh=function(){ return {title:'',text:'',snaps:[],series:[],backspaces:0,pasted:0,pasteEvents:0,clock:0,last:0,active:0,lastSnapText:'',pendingPaste:0,mode:null,cloud:null,outSeries:[],outSnaps:[],sentClock:0}; };
+  if(draft && draft.assignment){
+    /* an assignment draft only works with the account that started it, so wait until we know who is signed in */
+    if(!authReady){ app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>'; return; }
+    if(!user || !draft.cloud || draft.cloud.uid!==user.id){
+      app.innerHTML='<div class="wrap narrow"><h1>Sign in to continue</h1><p>This draft is for “'+esc(draft.assignment.title)+'” in '+esc(draft.assignment.class_name)+'. It was recorded to an account, so it can only be finished from that account.</p><p><a class="btn primary" href="#/account">Sign in</a></p></div>';
+      return;
+    }
+  }
   if(!draft) draft=fresh();
+  var cls=draft.assignment||null;
   if(!Array.isArray(draft.outSeries)) draft.outSeries=[];
   if(!Array.isArray(draft.outSnaps)) draft.outSnaps=[];
   if(!draft.sentClock) draft.sentClock=0;
@@ -940,7 +964,11 @@ function viewEditor(){
   }
   app.innerHTML=
   '<div class="wrap narrow">'+
-    '<h1>Write</h1>'+
+    (cls
+      ? '<p class="crumb"><a href="#/assignment/'+encodeURIComponent(cls.id)+'">'+esc(cls.class_name)+' / '+esc(cls.title)+'</a></p><h1>'+esc(cls.title)+'</h1>'+
+        '<p class="muted">'+esc(dueText(cls.due_at))+'</p>'+
+        (cls.instructions?'<details class="how" open><summary>Instructions from '+esc(cls.teacher)+'</summary><div class="instr">'+esc(cls.instructions)+'</div></details>':'')
+      : '<h1>Write</h1>')+
     (restoredNotice?'<p class="notice" id="restored">Restored your unfinished draft from last time.</p>':'')+
     '<p class="notice" id="where" hidden></p>'+
     '<label for="t">Title</label>'+
@@ -958,7 +986,7 @@ function viewEditor(){
     '<div id="live"></div>'+
     '<div id="vispick" hidden>'+visPickerHTML('evis','public')+'</div>'+
     '<div class="actions">'+
-      '<button class="btn primary" id="publish" type="button">Publish</button>'+
+      '<button class="btn primary" id="publish" type="button">'+(cls?'Submit to '+esc(cls.teacher):'Publish')+'</button>'+
       '<button class="btn" id="discard" type="button">Discard draft</button>'+
       '<span class="muted" id="saved" aria-live="polite"></span>'+
     '</div>'+
@@ -975,12 +1003,13 @@ function viewEditor(){
   function effMode(){ return draft.mode || ((cloudOn() && user && !draft.series.length && !draft.text)?'cloud':'local'); }
   function showWhere(){
     var m=effMode(), h='';
-    if(m==='cloud') h='Signed in as '+esc((user&&user.email)||'you')+'. This piece is being recorded to your account and gets a link when you publish. The public replay shows every version, including text you delete, so don’t type anything you wouldn’t want shown.';
+    if(cls) h='This is being recorded for “'+esc(cls.title)+'” in '+esc(cls.class_name)+'. Only you and '+esc(cls.teacher)+' can open it. When you submit, they can watch a replay of how you wrote it, including text you delete. Submitting is final.';
+    else if(m==='cloud') h='Signed in as '+esc((user&&user.email)||'you')+'. This piece is being recorded to your account and gets a link when you publish. The public replay shows every version, including text you delete, so don’t type anything you wouldn’t want shown.';
     else if(lostCloud) h='This draft was recording to an account that isn’t signed in here, so it will publish to this browser only.';
     else if(cloudOn() && draft.series.length && user) h='This draft started before you signed in, so it will publish to this browser only. Start a new draft to record to your account.';
     else if(cloudOn()) h='You’re not signed in, so this piece stays in this browser and only you can see it. An account is the easiest way to store your work, get a public link, and let other people see it. <a href="#/account">Sign in or create one</a> before you start.';
     whereEl.innerHTML=h; whereEl.hidden=!h;
-    var vp=document.getElementById('vispick'); if(vp) vp.hidden=(m!=='cloud');
+    var vp=document.getElementById('vispick'); if(vp) vp.hidden=(m!=='cloud' || !!cls);
   }
   function setStatus(s){ savedEl.textContent=s; }
   function ensurePiece(){
@@ -1100,13 +1129,30 @@ function viewEditor(){
     if(draft.text.trim() && !confirm('Discard this draft and its recording?')) return;
     clearTimeout(debounce); clearTimeout(saveTimer); clearTimeout(flushTimer);
     if(draft.mode==='cloud' && draft.cloud && cloudOn()) rpc('delete_piece',{p_piece:draft.cloud.id}).catch(function(){});
+    var back=cls?'#/assignment/'+encodeURIComponent(cls.id):'#/';
     draft=null; store.remove(DRAFT_KEY);
-    location.hash='#/';
+    location.hash=back;
   });
   pub.addEventListener('click',function(){
     if(!draft.text.trim()) return;
+    if(cls && !confirm('Submit this to '+cls.teacher+'? You can’t change it afterwards.')) return;
     clearTimeout(debounce); clearTimeout(saveTimer); clearTimeout(flushTimer);
     snap(0);
+    if(cls){
+      pub.disabled=true; setStatus('Submitting…');
+      var ctitle=(draft.title||'').trim()||cls.title;
+      flush().then(function(){
+        if(!draft.cloud) throw new Error('nothing was recorded');
+        return rpc('submit_assignment',{p_assignment:cls.id,p_title:ctitle});
+      }).then(function(){
+        draft=null; store.remove(DRAFT_KEY);
+        location.hash='#/assignment/'+encodeURIComponent(cls.id);
+      },function(err){
+        pub.disabled=false;
+        setStatus('Couldn’t submit: '+((err&&err.message)||'unknown error')+'. Your draft is still here. Try again in a moment.');
+      });
+      return;
+    }
     if(draft.mode==='cloud'){
       pub.disabled=true; setStatus('Publishing…');
       var title=(draft.title||'').trim()||'Untitled';
@@ -1335,7 +1381,7 @@ function viewPublic(id){
   var alive=true; cleanups.push(function(){ alive=false; });
   function missing(msg){
     document.title='Not found · Handproof';
-    app.innerHTML='<div class="wrap narrow"><h1>That piece isn’t here</h1><p>'+esc(msg)+'</p><p><a class="btn" href="#/browse">Browse work</a></p></div>';
+    app.innerHTML='<div class="wrap narrow"><h1>That piece isn’t here</h1><p>'+esc(msg)+'</p>'+(cloudOn()&&authReady&&!user?'<p>If this is a class submission, <a href="#/account">sign in</a> with the account that can open it.</p>':'')+'<p><a class="btn" href="#/browse">Browse work</a></p></div>';
   }
   if(!cloudOn()){ missing('Public links only work on a site that has accounts turned on.'); return; }
   app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>';
@@ -1346,6 +1392,7 @@ function viewPublic(id){
     var last=snaps.length?snaps[snaps.length-1].text:'', v=d.verification||{};
     var pasted=Number(d.pasted_chars)||0, susp=v.suspect_batches||0;
     document.title=d.title+' · Handproof';
+    var sub=d.submission||null, priv=d.visibility==='private';
     var ver;
     if(v.chain_ok!==true){
       ver='<p class="banner bad">The stored record no longer matches its checksums. Don’t rely on this timeline.</p>';
@@ -1356,10 +1403,11 @@ function viewPublic(id){
     }
     app.innerHTML=
     '<div class="wrap">'+
+      (sub?'<p class="crumb"><a href="#/assignment/'+encodeURIComponent(sub.assignment_id)+'">'+esc(sub.class)+' / '+esc(sub.assignment)+'</a></p>':'')+
       '<h1>'+esc(d.title)+'</h1>'+
-      '<p class="byline">by '+(d.author_id?'<a href="#/w/'+encodeURIComponent(d.author_id)+'">'+esc(d.author)+'</a>':esc(d.author))+', published '+fmtDate(Date.parse(d.published_at))+'</p>'+
-      visNoteHTML(d.visibility)+
-      '<p class="pagenote">This is a writing submission on Handproof. It comes with a record of how it was written: Handproof saved it as the author typed, so you can watch it come together below.</p>'+
+      '<p class="byline">by '+(d.author_id?'<a href="#/w/'+encodeURIComponent(d.author_id)+'">'+esc(d.author)+'</a>':esc(d.author))+', '+(sub?'submitted '+(sub.submitted_at?fmtDateTime(Date.parse(sub.submitted_at)):'')+(sub.late?' <span class="chip flag">Late</span>':''):'published '+fmtDate(Date.parse(d.published_at)))+'</p>'+
+      (priv?'<p><span class="chip">Private</span> <span class="muted">'+(sub&&sub.teacher_view?'A class submission. Only you and the student can open this page.':'Submitted to a class. Only you and your teacher can open this page.')+'</span></p>':visNoteHTML(d.visibility))+
+      '<p class="pagenote">'+(sub?'This is a class submission on Handproof. It comes with a record of how it was written: Handproof saved it as the student typed, so you can watch it come together below.':'This is a writing submission on Handproof. It comes with a record of how it was written: Handproof saved it as the author typed, so you can watch it come together below.')+'</p>'+
       (pasted>0
         ? '<p class="banner bad">Pasted text: about '+chars(pasted)+' in '+plural(d.paste_events,'paste')+'. Each one is marked on the chart.</p>'
         : '')+
@@ -1376,10 +1424,11 @@ function viewPublic(id){
           '<p class="muted">What it can’t show: whether someone retyped text from somewhere else, or whose ideas these are.</p>'+
         '</details>'+
       '</div>'+
-      '<p style="margin-top:18px"><button class="btn" type="button" id="copy">Copy final text</button> <button class="btn" type="button" id="link">Copy link to this page</button> <span class="muted" id="copied" aria-live="polite"></span></p>'+
-      (d.mine?ownerVisHTML(d):'')+
-      '<div id="fb" class="feedback"></div>'+
-      '<div class="report-box">'+
+      '<p style="margin-top:18px"><button class="btn" type="button" id="copy">Copy final text</button> '+(priv?'':'<button class="btn" type="button" id="link">Copy link to this page</button> ')+'<span class="muted" id="copied" aria-live="polite"></span></p>'+
+      (sub&&sub.teacher_view?'<div class="panel"><h2>How to read this</h2><p>A steady session with rewrites and deletions looks like someone composing. A large paste, or a piece that appeared in minutes, is worth a conversation. Neither is proof: students also draft elsewhere, dictate, or use assistive tools.</p></div>':'')+
+      (d.mine&&!priv?ownerVisHTML(d):'')+
+      (priv?'':'<div id="fb" class="feedback"></div>')+
+      (priv?'':'<div class="report-box">'+
         '<button class="linkbtn" type="button" id="reportopen" aria-expanded="false" aria-controls="reportform">Report this piece</button>'+
         '<form id="reportform" hidden novalidate>'+
           '<label for="rr">What’s wrong with it?</label>'+
@@ -1396,14 +1445,16 @@ function viewPublic(id){
           '<div class="actions" style="margin-bottom:10px"><button class="btn primary" type="submit" id="rsend">Send report</button> <button class="btn" type="button" id="rcancel">Cancel</button></div>'+
         '</form>'+
         '<p class="muted" id="rmsg" aria-live="polite"></p>'+
-      '</div>'+
+      '</div>')+
       '<div class="gap"></div>'+
     '</div>';
     mountReplay(document.getElementById('rp'),{snaps:snaps,series:series},'Replay');
-    setRobots(d.visibility==='unlisted'); wireOwnerVis('piece',d.id,function(){ return alive; });
-    mountFeedback(document.getElementById('fb'),'piece',d.id,function(){ return alive; });
+    setRobots(d.visibility==='unlisted'||priv);
     var c=document.getElementById('copied');
     document.getElementById('copy').addEventListener('click',function(){ copyText(last,c,'Copied the text'); });
+    if(priv) return;
+    wireOwnerVis('piece',d.id,function(){ return alive; });
+    mountFeedback(document.getElementById('fb'),'piece',d.id,function(){ return alive; });
     document.getElementById('link').addEventListener('click',function(){ copyText(location.href,c,'Copied the link'); });
     var rf=document.getElementById('reportform'), ro=document.getElementById('reportopen'), rm=document.getElementById('rmsg');
     function toggle(open){ rf.hidden=!open; ro.setAttribute('aria-expanded',open?'true':'false'); if(open) document.getElementById('rr').focus(); }
@@ -1549,7 +1600,7 @@ function viewAccount(){
     '<div id="cl"><p class="muted">Loading…</p></div>'+
     '<h2 style="margin-top:34px">Your art, photos, music and film</h2>'+
     '<div id="wl"><p class="muted">Loading…</p></div>'+
-    '<div class="row" style="margin-top:10px"><a class="btn" href="#/make">Share a work</a></div>'+
+    '<div class="row" style="margin-top:10px"><a class="btn" href="#/make">Share a work</a> <a class="btn" href="#/classes">Your classes</a></div>'+
     (arrivalNote?'<p role="status"><b>'+esc(arrivalNote)+'</b></p>':'')+
     '<div class="actions" style="margin-bottom:30px"><button class="btn" id="signout" type="button">Sign out</button></div>'+
     '<div class="panel" id="blkpanel">'+
@@ -1564,7 +1615,7 @@ function viewAccount(){
     '</div>'+
     '<div class="panel danger-zone">'+
       '<h2>Delete account</h2>'+
-      '<p>This permanently erases your account, your drafts, and every piece you’ve published, along with their recordings and public links. It can’t be undone.</p>'+
+      '<p>This permanently erases your account, your drafts, and every piece you’ve published, along with their recordings and public links, and any classes you teach. It can’t be undone.</p>'+
       '<button class="btn" type="button" id="delacct">Delete my account…</button>'+
       '<div id="delbox" hidden>'+
         '<label for="delconf">Type DELETE to confirm</label>'+
@@ -1674,8 +1725,8 @@ function viewAccount(){
             (gone?'<br><span class="muted">Removed: '+esc(r.removed_reason||'it broke the rules')+'</span>':'')+'</span>'+
           '<span class="hide-s muted">'+fmtDate(Date.parse(pub||gone?r.published_at:r.created_at))+'</span>'+
           '<span class="hide-s muted">'+fmtDur(r.active_seconds||0)+'</span>'+
-          '<span>'+(pub?pasteChip({pasted:Number(r.pasted_chars)||0})+(r.visibility==='unlisted'?' <span class="chip">Link only</span>':''):gone?'<span class="chip flag">Removed</span>':'<span class="chip yellow">Unfinished draft</span>')+'</span>'+
-          '<button class="linkbtn danger" type="button" data-cdel="'+esc(r.id)+'">Delete</button></div>';
+          '<span>'+(pub?pasteChip({pasted:Number(r.pasted_chars)||0})+(r.visibility==='unlisted'?' <span class="chip">Link only</span>':'')+(r.visibility==='private'?' <span class="chip">Class submission</span>':''):gone?'<span class="chip flag">Removed</span>':'<span class="chip yellow">Unfinished draft</span>')+'</span>'+
+          (pub&&r.visibility==='private'?'<span></span>':'<button class="linkbtn danger" type="button" data-cdel="'+esc(r.id)+'">Delete</button>')+'</div>';
       }).join('')+'</div>';
     },function(){ if(alive) document.getElementById('cl').innerHTML='<p class="muted">Couldn’t load your pieces. Try again in a moment.</p>'; });
   }
@@ -2684,6 +2735,324 @@ function viewWriter(id){
   },function(){ if(alive) missing('Couldn’t load this profile right now. Try again in a moment.'); });
 }
 
+/* ---------- classes ---------- */
+var JOIN_KEY='handproof.join.v1';
+function newDraft(){ return {title:'',text:'',snaps:[],series:[],backspaces:0,pasted:0,pasteEvents:0,clock:0,last:0,active:0,lastSnapText:'',pendingPaste:0,mode:null,cloud:null,outSeries:[],outSnaps:[],sentClock:0}; }
+function goPendingJoin(){
+  var c=store.get(JOIN_KEY,null);
+  if(!(c && user && /^[A-Z0-9]{4,20}$/.test(c))) return false;
+  var h='#/join/'+c;
+  if(location.hash!==h) location.hash=h; else route();
+  return true;
+}
+function plainPage(h,body){ app.innerHTML='<div class="wrap narrow"><h1>'+esc(h)+'</h1>'+body+'</div>'; }
+/* true when the signed-in person can see a classes page; otherwise draws why not */
+function classGate(h){
+  if(!cloudOn()){ plainPage(h,'<p>Classes need accounts, and accounts aren’t turned on in this copy of Handproof.</p>'); return false; }
+  if(!authReady){ app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>'; return false; }
+  if(!user){ plainPage(h,'<p>Sign in or create an account to use classes. It takes a minute, and you can use the same account to write and share your own work.</p><p><a class="btn primary" href="#/account">Sign in or create an account</a></p>'); return false; }
+  return true;
+}
+function failText(e,fallback){ return (e&&e.message)||fallback||'Something went wrong. Try again.'; }
+function dueText(iso){ return iso?'Due '+fmtDateTime(Date.parse(iso)):'No due date'; }
+function stateChip(s,late){
+  if(s==='submitted') return '<span class="chip good">Submitted</span>'+(late?' <span class="chip flag">Late</span>':'');
+  if(s==='writing') return '<span class="chip yellow">Writing</span>';
+  return '<span class="chip">Not started</span>';
+}
+function joinLink(code){ return location.origin+location.pathname+'#/join/'+code; }
+
+function viewClasses(){
+  document.title='Classes · Handproof';
+  if(!classGate('Classes')) return;
+  var alive=true; cleanups.push(function(){ alive=false; });
+  app.innerHTML=
+  '<div class="wrap narrow">'+
+    '<h1>Classes</h1>'+
+    '<p>A teacher makes a class and gives out its code. Students write each assignment in Handproof, and the teacher can open every submission with a replay of how it was written. Submissions are private: only the student and the teacher can open them.</p>'+
+    '<div class="panel"><h2>Join a class</h2>'+
+      '<form id="jf" novalidate><label for="jc">Class code from your teacher</label>'+
+      '<div class="linkbox"><input class="title-input small" id="jc" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="For example 7B3TVBJB"> <button class="btn primary" type="submit">Continue</button></div></form>'+
+    '</div>'+
+    '<h2 class="sect">Classes you’re in</h2><div id="enrolled"><p class="muted">Loading…</p></div>'+
+    '<h2 class="sect">Classes you teach</h2><div id="teaching"><p class="muted">Loading…</p></div>'+
+    '<div class="panel"><h2>Create a class</h2>'+
+      '<p>Anyone can run a class. You’ll get a code to give your students, then you add assignments.</p>'+
+      '<form id="cf" novalidate><label for="cn">Class name</label>'+
+      '<input class="title-input small" id="cn" type="text" maxlength="80" placeholder="English 101, period 3">'+
+      '<div class="actions" style="margin:12px 0 0"><button class="btn primary" type="submit" id="cmake">Create class</button> <span class="muted" id="cmsg" role="status" aria-live="polite"></span></div></form>'+
+    '</div>'+
+    '<div class="gap"></div>'+
+  '</div>';
+  document.getElementById('jf').addEventListener('submit',function(e){
+    e.preventDefault();
+    var c=document.getElementById('jc').value.replace(/[^A-Za-z0-9]/g,'');
+    if(c) location.hash='#/join/'+encodeURIComponent(c.toUpperCase());
+  });
+  document.getElementById('cf').addEventListener('submit',function(e){
+    e.preventDefault();
+    var m=document.getElementById('cmsg'), b=document.getElementById('cmake');
+    b.disabled=true; m.textContent='Creating…';
+    rpc('create_class',{p_name:document.getElementById('cn').value}).then(function(r){
+      location.hash='#/class/'+encodeURIComponent(r.id);
+    },function(err){ b.disabled=false; if(alive) m.textContent=failText(err); });
+  });
+  rpc('my_classes').then(function(r){
+    if(!alive) return;
+    var en=document.getElementById('enrolled'), te=document.getElementById('teaching');
+    en.innerHTML=r.enrolled.length
+      ? '<div class="rows">'+r.enrolled.map(function(c){ return '<div class="rowitem three"><span><a href="#/class/'+encodeURIComponent(c.id)+'">'+esc(c.name)+'</a></span><span class="hide-s muted">Teacher: '+esc(c.teacher)+'</span><span class="muted">'+plural(c.assignments,'assignment')+'</span></div>'; }).join('')+'</div>'
+      : '<p class="muted">You haven’t joined a class yet.</p>';
+    te.innerHTML=r.teaching.length
+      ? '<div class="rows">'+r.teaching.map(function(c){ return '<div class="rowitem three"><span><a href="#/class/'+encodeURIComponent(c.id)+'">'+esc(c.name)+'</a></span><span class="hide-s muted">'+plural(c.students,'student')+'</span><span class="muted">'+plural(c.assignments,'assignment')+'</span></div>'; }).join('')+'</div>'
+      : '<p class="muted">You don’t teach a class yet.</p>';
+  },function(){
+    if(!alive) return;
+    document.getElementById('enrolled').innerHTML='<p class="muted">Couldn’t load your classes. Reload the page to try again.</p>';
+    document.getElementById('teaching').innerHTML='';
+  });
+}
+
+function viewJoin(code){
+  document.title='Join a class · Handproof';
+  var clean=(code||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();
+  if(!cloudOn()){ plainPage('Join a class','<p>Classes need accounts, and accounts aren’t turned on in this copy of Handproof.</p>'); return; }
+  if(!authReady){ app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>'; return; }
+  if(!user){
+    store.set(JOIN_KEY,clean);
+    plainPage('Join a class','<p>You’ve been invited to a class. Sign in or create an account first, and you’ll come straight back here to finish joining.</p><p><a class="btn primary" href="#/account">Sign in or create an account</a></p>');
+    return;
+  }
+  store.remove(JOIN_KEY);
+  var alive=true; cleanups.push(function(){ alive=false; });
+  app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>';
+  Promise.all([rpc('class_preview',{p_code:clean}),rpc('get_my_profile').catch(function(){ return null; })]).then(function(res){
+    if(!alive) return;
+    var c=res[0], me=res[1];
+    if(!c){ plainPage('That code doesn’t match a class','<p>Check it with your teacher. Codes are 8 letters and numbers, and it doesn’t matter whether they’re capitals.</p><p><a class="btn" href="#/classes">Try another code</a></p>'); return; }
+    if(c.mine){ plainPage(c.name,'<p>This is your own class.</p><p><a class="btn primary" href="#/class/'+encodeURIComponent(c.id)+'">Open it</a></p>'); return; }
+    if(c.joined){ plainPage('You’re already in '+c.name,'<p><a class="btn primary" href="#/class/'+encodeURIComponent(c.id)+'">Open the class</a></p>'); return; }
+    if(c.closed){ plainPage(c.name,'<p>This class isn’t accepting new students. Ask '+esc(c.teacher)+' to open it again.</p>'); return; }
+    var nm=(me&&me.name&&me.name!=='Writer')?me.name:'';
+    document.title='Join '+c.name+' · Handproof';
+    app.innerHTML=
+    '<div class="wrap narrow">'+
+      '<h1>Join '+esc(c.name)+'</h1>'+
+      '<p>Taught by <b>'+esc(c.teacher)+'</b>.</p>'+
+      '<div class="panel"><h2>What your teacher can see</h2>'+
+        '<ul><li>The name you enter below.</li>'+
+        '<li>The writing you submit for this class’s assignments, and a replay of how you wrote it, including text you deleted and anything you pasted.</li></ul>'+
+        '<p>They can’t see your email, your other pieces, or drafts you haven’t submitted. Other students can’t see you or your work. You can leave the class at any time.</p></div>'+
+      '<form id="jf2" novalidate><label for="jn">Your name, as your teacher knows you</label>'+
+      '<input class="title-input small" id="jn" type="text" maxlength="60" autocomplete="name" value="'+esc(nm)+'">'+
+      '<div class="actions" style="margin:14px 0 0"><button class="btn primary" type="submit" id="jgo">Join class</button> <span class="muted" id="jmsg" role="status" aria-live="polite"></span></div></form>'+
+    '</div>';
+    document.getElementById('jf2').addEventListener('submit',function(e){
+      e.preventDefault();
+      var b=document.getElementById('jgo'), m=document.getElementById('jmsg');
+      b.disabled=true; m.textContent='Joining…';
+      rpc('join_class',{p_code:clean,p_name:document.getElementById('jn').value}).then(function(r){
+        if(!r){ b.disabled=false; m.textContent='That code no longer matches a class.'; return; }
+        location.hash='#/class/'+encodeURIComponent(r.id);
+      },function(err){ b.disabled=false; if(alive) m.textContent=failText(err); });
+    });
+  },function(err){
+    if(!alive) return;
+    plainPage('Couldn’t check that code',/Too many wrong codes/.test(err&&err.message||'')?'<p>That’s a lot of wrong codes. Try again in an hour.</p>':'<p>The server couldn’t be reached. Try again in a moment.</p>');
+  });
+}
+
+function viewClass(id){
+  document.title='Class · Handproof';
+  if(!classGate('Class')) return;
+  var alive=true; cleanups.push(function(){ alive=false; });
+  app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>';
+  function load(){
+    rpc('get_class',{p_class:id}).then(function(c){
+      if(!alive) return;
+      if(!c){ plainPage('That class isn’t here','<p>It may have been deleted, or you may not be in it.</p><p><a class="btn" href="#/classes">Your classes</a></p>'); return; }
+      document.title=c.name+' · Handproof';
+      c.is_teacher?paintTeacher(c):paintStudent(c);
+    },function(){ if(alive) plainPage('Couldn’t load the class','<p>Try again in a moment.</p>'); });
+  }
+  function paintStudent(c){
+    app.innerHTML=
+    '<div class="wrap narrow">'+
+      '<p class="crumb"><a href="#/classes">Classes</a></p>'+
+      '<h1>'+esc(c.name)+'</h1>'+
+      '<p>Taught by <b>'+esc(c.teacher)+'</b>.</p>'+
+      '<h2 class="sect">Assignments</h2>'+
+      (c.assignments.length
+        ? '<div class="rows">'+c.assignments.map(function(a){
+            var st=a.mine?a.mine.state:'none';
+            return '<div class="rowitem three"><span><a href="#/assignment/'+encodeURIComponent(a.id)+'">'+esc(a.title)+'</a></span><span class="hide-s muted">'+esc(dueText(a.due_at))+'</span><span>'+stateChip(st,st==='submitted'&&a.due_at&&Date.parse(a.mine.submitted_at)>Date.parse(a.due_at))+'</span></div>';
+          }).join('')+'</div>'
+        : '<p class="muted">No assignments yet. They’ll show up here when '+esc(c.teacher)+' adds one.</p>')+
+      '<div class="panel"><h2>Leave this class</h2>'+
+        '<p>Your teacher will no longer be able to open anything you submitted here. You keep your own copies.</p>'+
+        '<button class="btn" type="button" id="leave">Leave class</button> <span class="muted" id="lmsg" role="status" aria-live="polite"></span></div>'+
+      '<div class="gap"></div>'+
+    '</div>';
+    document.getElementById('leave').addEventListener('click',function(){
+      if(!confirm('Leave '+c.name+'? Your teacher will lose access to what you submitted.')) return;
+      this.disabled=true;
+      rpc('leave_class',{p_class:c.id}).then(function(){ location.hash='#/classes'; },function(err){ document.getElementById('leave').disabled=false; document.getElementById('lmsg').textContent=failText(err); });
+    });
+  }
+  function paintTeacher(c){
+    var link=joinLink(c.code);
+    app.innerHTML=
+    '<div class="wrap narrow">'+
+      '<p class="crumb"><a href="#/classes">Classes</a></p>'+
+      '<h1>'+esc(c.name)+'</h1>'+
+      '<div class="panel"><h2>Invite students</h2>'+
+        '<p>Give students this code, or send them the link. They sign in (or create an account) and join in a few seconds.</p>'+
+        '<p><span class="codebox" id="code">'+esc(c.code)+'</span></p>'+
+        '<div class="linkbox"><input class="title-input small" id="jlink" type="text" readonly aria-label="Link for students" value="'+esc(link)+'"> <button class="btn" type="button" id="jcopy">Copy link</button></div>'+
+        '<p style="margin-top:14px"><button class="btn" type="button" id="toggle">'+(c.closed?'Let new students join':'Stop new students joining')+'</button> '+(c.closed?'<span class="chip flag">Closed to new students</span> ':'')+'<span class="muted" id="imsg" role="status" aria-live="polite"></span></p>'+
+      '</div>'+
+      '<h2 class="sect">Assignments</h2>'+
+      (c.assignments.length
+        ? '<div class="rows">'+c.assignments.map(function(a){
+            return '<div class="rowitem three"><span><a href="#/assignment/'+encodeURIComponent(a.id)+'">'+esc(a.title)+'</a></span><span class="hide-s muted">'+esc(dueText(a.due_at))+'</span><span class="muted">'+a.submitted+' of '+c.students.length+' in</span></div>';
+          }).join('')+'</div>'
+        : '<p class="muted">No assignments yet.</p>')+
+      '<div class="panel"><h2>New assignment</h2>'+
+        '<form id="af2" novalidate>'+
+          '<label for="at">Title</label><input class="title-input small" id="at" type="text" maxlength="120" placeholder="Essay 1: a place you know">'+
+          '<label for="ai">Instructions <span class="muted">(optional)</span></label><textarea id="ai" class="bio-in" maxlength="2000" placeholder="What students should write, length, anything else."></textarea>'+
+          '<label for="ad">Due <span class="muted">(optional)</span></label><input class="title-input small" id="ad" type="datetime-local">'+
+          '<div class="actions" style="margin:12px 0 0"><button class="btn primary" type="submit" id="amake">Add assignment</button> <span class="muted" id="amsg" role="status" aria-live="polite"></span></div>'+
+        '</form></div>'+
+      '<h2 class="sect">Students ('+c.students.length+')</h2>'+
+      (c.students.length
+        ? '<div class="rows">'+c.students.map(function(s){ return '<div class="rowitem three"><span>'+esc(s.name)+'</span><span class="hide-s muted">Joined '+fmtDate(Date.parse(s.joined_at))+'</span><button class="linkbtn danger" type="button" data-rm="'+esc(s.id)+'" data-nm="'+esc(s.name)+'">Remove</button></div>'; }).join('')+'</div>'
+        : '<p class="muted">Nobody has joined yet. Share the code above.</p>')+
+      '<div class="panel danger-zone"><h2>Delete class</h2>'+
+        '<p>Removes the class, its assignments and your access to submissions. Students keep their own copies.</p>'+
+        '<button class="btn" type="button" id="delcls">Delete this class…</button> <span class="muted" id="dcmsg" role="status" aria-live="polite"></span></div>'+
+      '<div class="gap"></div>'+
+    '</div>';
+    document.getElementById('jcopy').addEventListener('click',function(){ var el=document.getElementById('jlink'); el.focus(); el.select(); copyText(el.value,document.getElementById('imsg'),'Copied the link'); });
+    document.getElementById('toggle').addEventListener('click',function(){
+      this.disabled=true;
+      rpc('set_class_closed',{p_class:c.id,p_closed:!c.closed}).then(load,function(err){ document.getElementById('toggle').disabled=false; document.getElementById('imsg').textContent=failText(err); });
+    });
+    document.getElementById('af2').addEventListener('submit',function(e){
+      e.preventDefault();
+      var m=document.getElementById('amsg'), b=document.getElementById('amake'), dv=document.getElementById('ad').value, due=null;
+      if(dv){ var t=new Date(dv); if(!isNaN(t.getTime())) due=t.toISOString(); }
+      b.disabled=true; m.textContent='Adding…';
+      rpc('create_assignment',{p_class:c.id,p_title:document.getElementById('at').value,p_instructions:document.getElementById('ai').value,p_due:due}).then(function(aid){
+        location.hash='#/assignment/'+encodeURIComponent(aid);
+      },function(err){ b.disabled=false; if(alive) m.textContent=failText(err); });
+    });
+    app.addEventListener('click',onRemove);
+    cleanups.push(function(){ app.removeEventListener('click',onRemove); });
+    function onRemove(e){
+      var b=e.target.closest&&e.target.closest('[data-rm]'); if(!b) return;
+      if(!confirm('Remove '+b.getAttribute('data-nm')+' from the class? You will lose access to what they submitted.')) return;
+      b.disabled=true;
+      rpc('remove_student',{p_class:c.id,p_student:b.getAttribute('data-rm')}).then(load,function(){ b.disabled=false; });
+    }
+    document.getElementById('delcls').addEventListener('click',function(){
+      if(!confirm('Delete '+c.name+' and all its assignments? This can’t be undone.')) return;
+      this.disabled=true;
+      rpc('delete_class',{p_class:c.id}).then(function(){ location.hash='#/classes'; },function(err){ document.getElementById('delcls').disabled=false; document.getElementById('dcmsg').textContent=failText(err); });
+    });
+  }
+  load();
+}
+
+function viewAssignment(id){
+  document.title='Assignment · Handproof';
+  if(!classGate('Assignment')) return;
+  var alive=true; cleanups.push(function(){ alive=false; });
+  app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>';
+  function load(){
+    rpc('get_assignment',{p_assignment:id}).then(function(a){
+      if(!alive) return;
+      if(!a){ plainPage('That assignment isn’t here','<p>It may have been deleted, or you may not be in the class.</p><p><a class="btn" href="#/classes">Your classes</a></p>'); return; }
+      document.title=a.title+' · Handproof';
+      a.is_teacher?paintTeacher(a):paintStudent(a);
+    },function(){ if(alive) plainPage('Couldn’t load the assignment','<p>Try again in a moment.</p>'); });
+  }
+  function head(a){
+    return '<p class="crumb"><a href="#/classes">Classes</a> / <a href="#/class/'+encodeURIComponent(a.class_id)+'">'+esc(a.class_name)+'</a></p>'+
+      '<h1>'+esc(a.title)+'</h1>'+
+      '<p class="muted">'+esc(dueText(a.due_at))+'</p>'+
+      (a.instructions?'<div class="instr">'+esc(a.instructions)+'</div>':'');
+  }
+  function paintTeacher(a){
+    var rows=a.rows||[], n=rows.filter(function(r){ return r.state==='submitted'; }).length;
+    app.innerHTML=
+    '<div class="wrap">'+
+      head(a)+
+      '<p><b>'+n+' of '+rows.length+'</b> submitted.</p>'+
+      (rows.length
+        ? '<div class="rows">'+rows.map(function(r){
+            var sub=r.state==='submitted';
+            return '<div class="rowitem sub"><span>'+esc(r.name)+'</span>'+
+              '<span>'+stateChip(r.state,r.late)+'</span>'+
+              '<span class="hide-s muted">'+(sub?plural(r.word_count||0,'word'):'')+'</span>'+
+              '<span class="hide-s muted">'+(sub?fmtDur(r.active_seconds||0):'')+'</span>'+
+              '<span>'+(sub?pasteChip({pasted:Number(r.pasted_chars)||0})+(r.suspect_batches>0?' <span class="chip flag">Timing flagged</span>':''):'')+'</span>'+
+              '<span>'+(sub?'<a href="#/p/'+encodeURIComponent(r.piece_id)+'">Open</a>':'')+'</span></div>';
+          }).join('')+'</div>'
+        : '<p class="muted">Nobody has joined this class yet.</p>')+
+      '<div class="panel"><h2>How to read this</h2>'+
+        '<p>Open a submission to watch how it was written. A steady session with rewrites and deletions looks like someone composing. A large paste, or a piece that appeared in minutes, is worth a conversation. Neither is proof: students also draft elsewhere, dictate, or use assistive tools. Handproof shows how the work was typed here. It can’t show whose ideas they were, or whether someone retyped text from another source.</p></div>'+
+      '<div class="panel danger-zone"><h2>Delete assignment</h2><p>Removes it from the class and your access to its submissions. Students keep their own copies.</p>'+
+        '<button class="btn" type="button" id="delasg">Delete this assignment…</button> <span class="muted" id="damsg" role="status" aria-live="polite"></span></div>'+
+      '<div class="gap"></div>'+
+    '</div>';
+    document.getElementById('delasg').addEventListener('click',function(){
+      if(!confirm('Delete “'+a.title+'”? This can’t be undone.')) return;
+      this.disabled=true;
+      rpc('delete_assignment',{p_assignment:a.id}).then(function(){ location.hash='#/class/'+encodeURIComponent(a.class_id); },function(err){ document.getElementById('delasg').disabled=false; document.getElementById('damsg').textContent=failText(err); });
+    });
+  }
+  function paintStudent(a){
+    var mine=a.mine, st=mine?mine.state:'none';
+    var local=draft&&draft.assignment&&draft.assignment.id===a.id&&draft.cloud;
+    var busy=draft&&draft.text&&draft.text.trim()&&!local;
+    var action='';
+    if(st==='submitted'){
+      action='<p>'+stateChip('submitted',a.mine.late)+' '+esc(fmtDateTime(Date.parse(mine.submitted_at)))+'</p><p><a class="btn" href="#/p/'+encodeURIComponent(mine.piece_id)+'">View your submission and its record</a></p>';
+    }else if(busy){
+      action='<p class="notice">You have an unfinished draft of something else. <a href="#/write">Finish or discard it</a> first, then come back to start this assignment.</p>';
+    }else if(st==='writing' && local){
+      action='<p>'+stateChip('writing')+'</p><p><a class="btn primary" href="#/write">Continue writing</a></p>';
+    }else if(st==='writing'){
+      action='<p>'+stateChip('writing')+'</p><p>You started this in another browser, or that draft was cleared. Drafts are kept in the browser where you write them. You can start over here.</p><p><button class="btn primary" type="button" id="go" data-restart="1">Start over</button> <span class="muted" id="gmsg" role="status" aria-live="polite"></span></p>';
+    }else{
+      action='<p><button class="btn primary" type="button" id="go">Start writing</button> <span class="muted" id="gmsg" role="status" aria-live="polite"></span></p>';
+    }
+    app.innerHTML=
+    '<div class="wrap narrow">'+
+      head(a)+
+      action+
+      (st==='submitted'?'':'<div class="panel"><h2>Before you start</h2>'+
+        '<p>Handproof records your typing as you write: when you type, pause, delete and paste. When you submit, '+esc(a.teacher)+' can watch a replay of it, including text you delete. Pasted text isn’t banned, but it’s marked. Only you and '+esc(a.teacher)+' can open it.</p>'+
+        '<p class="muted">Write it in one browser. Your draft is saved there as you go, and submitting is final.</p></div>')+
+      '<div class="gap"></div>'+
+    '</div>';
+    var go=document.getElementById('go');
+    if(go) go.addEventListener('click',function(){
+      var restart=go.getAttribute('data-restart')==='1', m=document.getElementById('gmsg');
+      if(restart && !confirm('Start over? What you wrote so far for this assignment is thrown away.')) return;
+      go.disabled=true; m.textContent='Starting…';
+      rpc('start_submission',{p_assignment:a.id,p_restart:restart}).then(function(r){
+        var d=newDraft(); d.mode='cloud'; d.cloud={id:r.piece_id,uid:user.id}; d.title=a.title;
+        d.assignment={id:a.id,title:a.title,class_id:a.class_id,class_name:a.class_name,teacher:a.teacher,due_at:a.due_at,instructions:a.instructions};
+        draft=d; store.set(DRAFT_KEY,draft);
+        location.hash='#/write';
+      },function(err){ go.disabled=false; if(alive) m.textContent=failText(err); });
+    });
+  }
+  load();
+}
+
 /* ---------- router ---------- */
 function route(){
   cleanups.forEach(function(f){ try{ f(); }catch(e){} });
@@ -2702,6 +3071,10 @@ function route(){
   else if(a==='make'){ var mid=b; try{ mid=decodeURIComponent(b); }catch(e){} viewMake(mid); }
   else if(a==='m'){ var xid=b; try{ xid=decodeURIComponent(b); }catch(e){} viewWork(xid); }
   else if(a==='w'){ var wid=b; try{ wid=decodeURIComponent(b); }catch(e){} viewWriter(wid); }
+  else if(a==='classes') viewClasses();
+  else if(a==='join'){ var jc=b; try{ jc=decodeURIComponent(b); }catch(e){} viewJoin(jc); }
+  else if(a==='class'){ var cid=b; try{ cid=decodeURIComponent(b); }catch(e){} viewClass(cid); }
+  else if(a==='assignment'){ var asid=b; try{ asid=decodeURIComponent(b); }catch(e){} viewAssignment(asid); }
   else if(a==='account') viewAccount();
   else if(a==='terms') viewLegal('terms');
   else if(a==='privacy') viewLegal('privacy');

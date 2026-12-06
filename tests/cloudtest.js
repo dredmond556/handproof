@@ -227,7 +227,7 @@ function fill(w, sel, v) { const el = $(w, sel); el.value = v; el.dispatchEvent(
   ok(!/Contact/.test(txt(w, '#app h2:last-of-type')) , 'no contact section appears until a contact address is configured');
   await go(w, '#/privacy');
   ok(txt(w, 'h1') === 'Privacy' && /earlier versions of the text and anything you deleted/.test(txt(w, '#app')) && /Google Fonts/.test(txt(w, '#app')), 'Privacy page explains what is public and which third parties see visitors');
-  ok($$(w, '#foot a').map((a) => a.getAttribute('href')).join() === '#/terms,#/privacy', 'footer links to Terms and Privacy');
+  ok($$(w, '#foot a').map((a) => a.getAttribute('href')).join() === '#/classes,#/terms,#/privacy', 'footer links to Classes, Terms and Privacy');
 
   /* ---- report a piece ---- */
   const ids = (await pg.query("select id from public.pieces where status='published'")).rows;

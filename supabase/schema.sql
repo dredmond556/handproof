@@ -2576,3 +2576,602 @@ end
 $$;
 revoke execute on function public.unblock_user(uuid) from public, anon, authenticated;
 grant execute on function public.unblock_user(uuid) to authenticated;
+
+------------------------------------------------------------------------------
+-- Part 10: classes. A teacher makes a class and gives students a join code. A student writes an assignment in
+-- the normal editor; it is recorded the same way, but the piece is "private": only the student and their teacher
+-- can open it, it is never listed or shared, and it can't be made public. Safe to re-run.
+------------------------------------------------------------------------------
+
+alter table public.pieces drop constraint if exists pieces_visibility_check;
+alter table public.pieces add constraint pieces_visibility_check check (visibility in ('public', 'unlisted', 'private'));
+
+create table if not exists public.classes (
+  id         uuid primary key default gen_random_uuid(),
+  teacher_id uuid not null references auth.users (id) on delete cascade,
+  name       text not null check (char_length(name) between 1 and 80),
+  code       text not null unique,
+  closed     boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists classes_teacher_idx on public.classes (teacher_id);
+
+create table if not exists public.class_members (
+  class_id     uuid not null references public.classes (id) on delete cascade,
+  student_id   uuid not null references auth.users (id) on delete cascade,
+  student_name text not null check (char_length(student_name) between 1 and 60),
+  joined_at    timestamptz not null default now(),
+  primary key (class_id, student_id)
+);
+create index if not exists class_members_student_idx on public.class_members (student_id);
+
+create table if not exists public.assignments (
+  id           uuid primary key default gen_random_uuid(),
+  class_id     uuid not null references public.classes (id) on delete cascade,
+  title        text not null check (char_length(title) between 1 and 120),
+  instructions text not null default '' check (char_length(instructions) <= 2000),
+  due_at       timestamptz,
+  created_at   timestamptz not null default now()
+);
+create index if not exists assignments_class_idx on public.assignments (class_id, created_at desc);
+
+create table if not exists public.submissions (
+  id            uuid primary key default gen_random_uuid(),
+  assignment_id uuid not null references public.assignments (id) on delete cascade,
+  student_id    uuid not null references auth.users (id) on delete cascade,
+  piece_id      uuid not null unique references public.pieces (id) on delete cascade,
+  created_at    timestamptz not null default now(),
+  submitted_at  timestamptz,
+  unique (assignment_id, student_id)
+);
+create index if not exists submissions_student_idx on public.submissions (student_id);
+
+create table if not exists public.class_code_misses (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  at      timestamptz not null default now()
+);
+create index if not exists class_code_misses_idx on public.class_code_misses (user_id, at);
+
+alter table public.classes           enable row level security;
+alter table public.class_members     enable row level security;
+alter table public.assignments       enable row level security;
+alter table public.submissions       enable row level security;
+alter table public.class_code_misses enable row level security;
+revoke all on public.classes, public.class_members, public.assignments, public.submissions, public.class_code_misses from anon, authenticated;
+
+-- Internal helpers
+create or replace function public.make_class_code() returns text
+language plpgsql volatile set search_path = ''
+as $$
+declare alphabet constant text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; res text := ''; i int;
+begin
+  for i in 1..8 loop
+    res := res || substr(alphabet, 1 + (('x' || substr(md5(gen_random_uuid()::text), 1, 7))::bit(28)::int % 31), 1);
+  end loop;
+  return res;
+end
+$$;
+
+-- Looks a code up. A wrong code is counted; too many wrong codes in an hour are refused.
+create or replace function public.class_by_code(p_code text) returns public.classes
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  uid uuid := public.require_user();
+  cd text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+  c public.classes;
+begin
+  if (select count(*) from public.class_code_misses where user_id = uid and at > now() - interval '1 hour') >= 15 then
+    raise exception 'Too many wrong codes. Try again in an hour.';
+  end if;
+  select * into c from public.classes where code = cd;
+  if not found then
+    insert into public.class_code_misses (user_id) values (uid);
+    return null;
+  end if;
+  return c;
+end
+$$;
+
+-- True when the signed-in person teaches a class that has a submitted copy of this piece.
+create or replace function public.teaches_piece(p_piece uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (
+    select 1 from public.submissions s
+      join public.assignments a on a.id = s.assignment_id
+      join public.classes c on c.id = a.class_id
+     where s.piece_id = p_piece and s.submitted_at is not null and c.teacher_id = auth.uid())
+$$;
+
+-- Teachers
+create or replace function public.create_class(p_name text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); nm text := btrim(coalesce(p_name, '')); cid uuid; cd text; tries int := 0;
+begin
+  if char_length(nm) < 1 or char_length(nm) > 80 then raise exception 'Give the class a name (up to 80 characters).'; end if;
+  if (select count(*) from public.classes where teacher_id = uid) >= 10 then raise exception 'You can have up to 10 classes.'; end if;
+  loop
+    cd := public.make_class_code(); tries := tries + 1;
+    begin
+      insert into public.classes (teacher_id, name, code) values (uid, nm, cd) returning id into cid;
+      exit;
+    exception when unique_violation then
+      if tries >= 5 then raise exception 'Couldn''t make a join code. Try again.'; end if;
+    end;
+  end loop;
+  return jsonb_build_object('id', cid, 'code', cd, 'name', nm);
+end
+$$;
+
+create or replace function public.set_class_closed(p_class uuid, p_closed boolean) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  update public.classes set closed = coalesce(p_closed, false) where id = p_class and teacher_id = uid;
+  if not found then raise exception 'Not found.'; end if;
+  return coalesce(p_closed, false);
+end
+$$;
+
+-- Deletes the class, its assignments and the links to submissions. Students keep their own pieces.
+create or replace function public.delete_class(p_class uuid) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  delete from public.classes where id = p_class and teacher_id = uid;
+  return found;
+end
+$$;
+
+create or replace function public.create_assignment(p_class uuid, p_title text, p_instructions text default '', p_due timestamptz default null) returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); t text := btrim(coalesce(p_title, '')); ins text := btrim(coalesce(p_instructions, '')); new_id uuid;
+begin
+  if not exists (select 1 from public.classes where id = p_class and teacher_id = uid) then raise exception 'Not found.'; end if;
+  if char_length(t) < 1 or char_length(t) > 120 then raise exception 'Give the assignment a title (up to 120 characters).'; end if;
+  if char_length(ins) > 2000 then raise exception 'Instructions can be at most 2,000 characters.'; end if;
+  if (select count(*) from public.assignments where class_id = p_class) >= 100 then raise exception 'This class has the maximum number of assignments.'; end if;
+  insert into public.assignments (class_id, title, instructions, due_at) values (p_class, t, ins, p_due) returning id into new_id;
+  return new_id;
+end
+$$;
+
+create or replace function public.delete_assignment(p_assignment uuid) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  delete from public.assignments a using public.classes c
+   where a.id = p_assignment and c.id = a.class_id and c.teacher_id = uid;
+  return found;
+end
+$$;
+
+create or replace function public.remove_student(p_class uuid, p_student uuid) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  if not exists (select 1 from public.classes where id = p_class and teacher_id = uid) then raise exception 'Not found.'; end if;
+  delete from public.submissions s using public.assignments a
+   where s.assignment_id = a.id and a.class_id = p_class and s.student_id = p_student;
+  delete from public.class_members where class_id = p_class and student_id = p_student;
+  return found;
+end
+$$;
+
+-- Students
+create or replace function public.class_preview(p_code text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); c public.classes;
+begin
+  c := public.class_by_code(p_code);
+  if c.id is null then return null; end if;
+  return jsonb_build_object(
+    'name', c.name, 'closed', c.closed, 'mine', c.teacher_id = uid,
+    'teacher', coalesce((select display_name from public.profiles where id = c.teacher_id), 'Teacher'),
+    'joined', exists (select 1 from public.class_members where class_id = c.id and student_id = uid),
+    'id', c.id);
+end
+$$;
+
+create or replace function public.join_class(p_code text, p_name text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); c public.classes; nm text := btrim(coalesce(p_name, ''));
+begin
+  c := public.class_by_code(p_code);
+  if c.id is null then return null; end if;
+  if c.teacher_id = uid then raise exception 'This is your own class.'; end if;
+  if exists (select 1 from public.class_members where class_id = c.id and student_id = uid) then
+    return jsonb_build_object('id', c.id, 'name', c.name);
+  end if;
+  if c.closed then raise exception 'This class isn''t accepting new students.'; end if;
+  if char_length(nm) < 1 or char_length(nm) > 60 then raise exception 'Enter the name your teacher knows you by.'; end if;
+  if (select count(*) from public.class_members where class_id = c.id) >= 300 then raise exception 'This class is full.'; end if;
+  if (select count(*) from public.class_members where student_id = uid) >= 30 then raise exception 'You''re in a lot of classes already. Leave one first.'; end if;
+  insert into public.class_members (class_id, student_id, student_name) values (c.id, uid, nm);
+  return jsonb_build_object('id', c.id, 'name', c.name);
+end
+$$;
+
+-- Leaving also takes this student's work out of the teacher's view. The student keeps their own pieces.
+create or replace function public.leave_class(p_class uuid) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  delete from public.submissions s using public.assignments a
+   where s.assignment_id = a.id and a.class_id = p_class and s.student_id = uid;
+  delete from public.class_members where class_id = p_class and student_id = uid;
+  return found;
+end
+$$;
+
+create or replace function public.my_classes() returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  return jsonb_build_object(
+    'teaching', coalesce((
+      select jsonb_agg(to_jsonb(x) order by x.created_at desc)
+        from (select c.id, c.name, c.code, c.closed, c.created_at,
+                     (select count(*) from public.class_members m where m.class_id = c.id)::int as students,
+                     (select count(*) from public.assignments a where a.class_id = c.id)::int as assignments
+                from public.classes c where c.teacher_id = uid) x), '[]'::jsonb),
+    'enrolled', coalesce((
+      select jsonb_agg(to_jsonb(x) order by x.joined_at desc)
+        from (select c.id, c.name, m.joined_at,
+                     coalesce(pr.display_name, 'Teacher') as teacher,
+                     (select count(*) from public.assignments a where a.class_id = c.id)::int as assignments
+                from public.class_members m
+                join public.classes c on c.id = m.class_id
+                left join public.profiles pr on pr.id = c.teacher_id
+               where m.student_id = uid) x), '[]'::jsonb));
+end
+$$;
+
+create or replace function public.get_class(p_class uuid) returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); cls public.classes; is_t boolean;
+begin
+  select * into cls from public.classes where id = p_class;
+  if not found then return null; end if;
+  is_t := cls.teacher_id = uid;
+  if not is_t and not exists (select 1 from public.class_members where class_id = cls.id and student_id = uid) then return null; end if;
+  return jsonb_build_object(
+    'id', cls.id, 'name', cls.name, 'is_teacher', is_t, 'closed', cls.closed,
+    'code', case when is_t then cls.code end,
+    'teacher', coalesce((select display_name from public.profiles where id = cls.teacher_id), 'Teacher'),
+    'assignments', coalesce((
+      select jsonb_agg(to_jsonb(x) order by x.created_at desc)
+        from (select a.id, a.title, a.instructions, a.due_at, a.created_at,
+                     case when is_t then (select count(*) from public.submissions s where s.assignment_id = a.id and s.submitted_at is not null)::int end as submitted,
+                     case when is_t then (select count(*) from public.submissions s where s.assignment_id = a.id)::int end as started,
+                     case when is_t then null else (
+                       select jsonb_build_object('state', case when s.submitted_at is null then 'writing' else 'submitted' end,
+                                                 'piece_id', s.piece_id, 'submitted_at', s.submitted_at)
+                         from public.submissions s where s.assignment_id = a.id and s.student_id = uid) end as mine
+                from public.assignments a where a.class_id = cls.id) x), '[]'::jsonb),
+    'students', case when is_t then coalesce((
+      select jsonb_agg(jsonb_build_object('id', m.student_id, 'name', m.student_name, 'joined_at', m.joined_at) order by lower(m.student_name), m.student_id)
+        from public.class_members m where m.class_id = cls.id), '[]'::jsonb) end);
+end
+$$;
+
+create or replace function public.get_assignment(p_assignment uuid) returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); asg public.assignments; cls public.classes; is_t boolean;
+begin
+  select * into asg from public.assignments where id = p_assignment;
+  if not found then return null; end if;
+  select * into cls from public.classes where id = asg.class_id;
+  is_t := cls.teacher_id = uid;
+  if not is_t and not exists (select 1 from public.class_members where class_id = cls.id and student_id = uid) then return null; end if;
+  return jsonb_build_object(
+    'id', asg.id, 'title', asg.title, 'instructions', asg.instructions, 'due_at', asg.due_at,
+    'class_id', cls.id, 'class_name', cls.name, 'is_teacher', is_t,
+    'teacher', coalesce((select display_name from public.profiles where id = cls.teacher_id), 'Teacher'),
+    'mine', case when is_t then null else (
+      select jsonb_build_object('state', case when s.submitted_at is null then 'writing' else 'submitted' end,
+                                'piece_id', s.piece_id, 'submitted_at', s.submitted_at,
+                                'late', s.submitted_at is not null and asg.due_at is not null and s.submitted_at > asg.due_at)
+        from public.submissions s where s.assignment_id = asg.id and s.student_id = uid) end,
+    'rows', case when not is_t then null else coalesce((
+      select jsonb_agg(to_jsonb(x) order by lower(x.name), x.id)
+        from (select m.student_id as id, m.student_name as name,
+                     case when s.id is null then 'none' when s.submitted_at is null then 'writing' else 'submitted' end as state,
+                     s.submitted_at,
+                     (s.submitted_at is not null and asg.due_at is not null and s.submitted_at > asg.due_at) as late,
+                     case when s.submitted_at is not null then s.piece_id end as piece_id,
+                     pc.word_count, pc.active_seconds, pc.deletions, pc.pasted_chars, pc.paste_events, pc.suspect_batches
+                from public.class_members m
+                left join public.submissions s on s.assignment_id = asg.id and s.student_id = m.student_id
+                left join public.pieces pc on pc.id = s.piece_id and s.submitted_at is not null
+               where m.class_id = cls.id) x), '[]'::jsonb) end);
+end
+$$;
+
+-- Begin (or resume) the assignment: makes the private piece the editor will record into.
+create or replace function public.start_submission(p_assignment uuid, p_restart boolean default false) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); asg public.assignments; s public.submissions; pid uuid;
+begin
+  select * into asg from public.assignments where id = p_assignment;
+  if not found then raise exception 'Not found.'; end if;
+  if not exists (select 1 from public.class_members where class_id = asg.class_id and student_id = uid) then raise exception 'Not found.'; end if;
+  select * into s from public.submissions where assignment_id = asg.id and student_id = uid;
+  if found then
+    if s.submitted_at is not null then raise exception 'You already submitted this assignment.'; end if;
+    if not coalesce(p_restart, false) then return jsonb_build_object('piece_id', s.piece_id, 'resumed', true); end if;
+    delete from public.pieces where id = s.piece_id and author_id = uid;
+  end if;
+  pid := public.create_piece(left(asg.title, 120));
+  update public.pieces set visibility = 'private' where id = pid and author_id = uid;
+  insert into public.submissions (assignment_id, student_id, piece_id) values (asg.id, uid, pid);
+  return jsonb_build_object('piece_id', pid, 'resumed', false);
+end
+$$;
+
+create or replace function public.submit_assignment(p_assignment uuid, p_title text default null) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); asg public.assignments; s public.submissions; pc public.pieces; res jsonb := '{}'::jsonb;
+begin
+  select * into asg from public.assignments where id = p_assignment;
+  if not found then raise exception 'Not found.'; end if;
+  select * into s from public.submissions where assignment_id = asg.id and student_id = uid;
+  if not found then raise exception 'Start the assignment first.'; end if;
+  if s.submitted_at is not null then raise exception 'You already submitted this assignment.'; end if;
+  select * into pc from public.pieces where id = s.piece_id;
+  if pc.status = 'draft' then
+    res := public.publish_piece(s.piece_id, coalesce(nullif(btrim(p_title), ''), asg.title));
+  end if;
+  update public.submissions set submitted_at = now() where id = s.id;
+  return res || jsonb_build_object('piece_id', s.piece_id, 'late', asg.due_at is not null and now() > asg.due_at);
+end
+$$;
+
+-- Changes to existing behaviour so that a private piece really is private -----------------
+
+create or replace function public.set_visibility(p_kind text, p_id uuid, p_value text) returns text
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); n int;
+begin
+  if p_value is null or p_value not in ('public', 'unlisted') then raise exception 'Choose public or unlisted.'; end if;
+  if p_kind = 'piece' then
+    if exists (select 1 from public.pieces where id = p_id and author_id = uid and visibility = 'private') then
+      raise exception 'Work submitted to a class stays private.';
+    end if;
+    update public.pieces set visibility = p_value where id = p_id and author_id = uid and status in ('draft', 'published');
+  elsif p_kind = 'work' then
+    update public.works set visibility = p_value where id = p_id and author_id = uid and status in ('draft', 'published');
+  else
+    raise exception 'Unknown kind.';
+  end if;
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Not found.'; end if;
+  return p_value;
+end
+$$;
+
+create or replace function public.delete_piece(p_piece uuid) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  if exists (select 1 from public.submissions where piece_id = p_piece and student_id = uid and submitted_at is not null) then
+    raise exception 'This piece was submitted to a class, so it can''t be deleted. Leave the class if you want your teacher to lose access.';
+  end if;
+  delete from public.pieces where id = p_piece and author_id = uid;
+  return found;
+end
+$$;
+
+create or replace function public.feedback_owner(p_kind text, p_id uuid) returns uuid
+language sql stable security definer set search_path = ''
+as $$
+  select case p_kind
+    when 'piece' then (select author_id from public.pieces where id = p_id and status = 'published' and visibility <> 'private')
+    when 'work'  then (select author_id from public.works  where id = p_id and status = 'published')
+  end
+$$;
+
+create or replace function public.report_piece(p_piece uuid, p_reason text, p_details text default null) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if p_reason is null or p_reason not in ('ai_or_retyped', 'copyright', 'harassment', 'illegal', 'spam', 'other') then
+    raise exception 'unknown reason';
+  end if;
+  if not exists (select 1 from public.pieces where id = p_piece and status = 'published' and visibility <> 'private') then
+    raise exception 'piece not found';
+  end if;
+  if uid is not null and (select count(*) from public.reports where reporter_id = uid and created_at > now() - interval '24 hours') >= 20 then
+    raise exception 'too many reports today';
+  end if;
+  if (select count(*) from public.reports where piece_id = p_piece and status = 'open') >= 25 then
+    return true;
+  end if;
+  insert into public.reports (piece_id, reporter_id, reason, details)
+  values (p_piece, uid, p_reason, nullif(left(btrim(coalesce(p_details, '')), 1000), ''));
+  return true;
+end
+$$;
+
+create or replace function public.verify_chain(p_piece uuid) returns boolean
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  pc public.pieces%rowtype;
+  b record;
+  prev text := repeat('0', 64);
+  expect int := 1;
+  good boolean := true;
+begin
+  select * into pc from public.pieces
+   where id = p_piece
+     and ((status = 'published' and visibility <> 'private') or author_id = auth.uid() or public.teaches_piece(id));
+  if not found then return null; end if;
+
+  for b in select * from public.piece_batches where piece_id = p_piece order by seq loop
+    if b.seq <> expect or b.prev_hash <> prev
+       or b.hash <> public.batch_hash(prev, b.seq, b.received_at, b.claimed_ms, b.suspect, b.series, b.snapshots) then
+      good := false;
+      exit;
+    end if;
+    prev := b.hash;
+    expect := expect + 1;
+  end loop;
+
+  return good and prev = pc.head_hash and (expect - 1) = pc.batch_count;
+end
+$$;
+
+create or replace function public.get_public_piece(p_piece uuid) returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  pc public.pieces%rowtype;
+  author text;
+  sub jsonb := null;
+  uid uuid := auth.uid();
+begin
+  select * into pc from public.pieces where id = p_piece and status = 'published';
+  if not found then return null; end if;
+  select display_name into author from public.profiles where id = pc.author_id;
+
+  if pc.visibility = 'private' then
+    if uid is null or not (pc.author_id = uid or public.teaches_piece(pc.id)) then return null; end if;
+    select jsonb_build_object(
+             'assignment', a.title, 'assignment_id', a.id, 'class', c.name, 'class_id', c.id,
+             'student', coalesce(m.student_name, pr.display_name, 'Student'),
+             'submitted_at', s.submitted_at,
+             'late', s.submitted_at is not null and a.due_at is not null and s.submitted_at > a.due_at,
+             'teacher_view', c.teacher_id = uid)
+      into sub
+      from public.submissions s
+      join public.assignments a on a.id = s.assignment_id
+      join public.classes c on c.id = a.class_id
+      left join public.class_members m on m.class_id = c.id and m.student_id = s.student_id
+      left join public.profiles pr on pr.id = s.student_id
+     where s.piece_id = pc.id;
+    if sub is not null then author := sub ->> 'student'; end if;
+  end if;
+
+  return jsonb_build_object(
+    'id', pc.id,
+    'title', pc.title,
+    'author', coalesce(author, 'Writer'),
+    'author_id', case when pc.visibility = 'private' then null else public.listed_author(pc.author_id) end,
+    'visibility', pc.visibility,
+    'mine', coalesce(pc.author_id = uid, false),
+    'submission', sub,
+    'published_at', pc.published_at,
+    'word_count', pc.word_count,
+    'active_seconds', pc.active_seconds,
+    'deletions', pc.deletions,
+    'pasted_chars', pc.pasted_chars,
+    'paste_events', pc.paste_events,
+    'replay', pc.replay,
+    'verification', jsonb_build_object(
+      'chain_ok', public.verify_chain(p_piece),
+      'batches', pc.batch_count,
+      'suspect_batches', pc.suspect_batches,
+      'server_span_seconds', round(extract(epoch from (pc.last_received_at - pc.first_received_at))),
+      'head_hash', pc.head_hash
+    )
+  );
+end
+$$;
+
+create or replace function public.export_my_data() returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  return jsonb_build_object(
+    'exported_at', now(),
+    'profile', (select to_jsonb(p) from public.profiles p where p.id = uid),
+    'pieces', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', pc.id, 'title', pc.title, 'status', pc.status, 'visibility', pc.visibility,
+               'created_at', pc.created_at, 'published_at', pc.published_at,
+               'final_text', pc.final_text,
+               'batches', (select coalesce(jsonb_agg(to_jsonb(b) order by b.seq), '[]'::jsonb)
+                             from public.piece_batches b where b.piece_id = pc.id))
+             order by pc.created_at)
+        from public.pieces pc where pc.author_id = uid), '[]'::jsonb),
+    'works', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', w.id, 'kind', w.kind, 'title', w.title, 'description', w.description, 'status', w.status, 'visibility', w.visibility,
+               'release_url', w.release_url,
+               'created_at', w.created_at, 'published_at', w.published_at,
+               'files', (select coalesce(jsonb_agg(jsonb_build_object(
+                          'seq', i.seq, 'role', i.role, 'filename', i.filename, 'mime', i.mime, 'bytes', i.bytes,
+                          'sha256', i.sha256, 'received_at', i.received_at) order by i.seq), '[]'::jsonb)
+                          from public.work_items i where i.work_id = w.id))
+             order by w.created_at)
+        from public.works w where w.author_id = uid), '[]'::jsonb),
+    'comments', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'piece_id', c.piece_id, 'work_id', c.work_id, 'body', c.body, 'created_at', c.created_at) order by c.created_at)
+                            from public.comments c where c.author_id = uid), '[]'::jsonb),
+    'reactions', coalesce((select jsonb_agg(jsonb_build_object('piece_id', r.piece_id, 'work_id', r.work_id, 'value', r.value, 'created_at', r.created_at) order by r.created_at)
+                            from public.reactions r where r.user_id = uid), '[]'::jsonb),
+    'blocked_people', coalesce((select jsonb_agg(jsonb_build_object('name', coalesce(pr.display_name, 'Someone'), 'created_at', b.created_at) order by b.created_at)
+                            from public.blocks b left join public.profiles pr on pr.id = b.blocked_id where b.blocker_id = uid), '[]'::jsonb),
+    'classes_taught', coalesce((select jsonb_agg(jsonb_build_object('name', c.name, 'created_at', c.created_at,
+                                  'assignments', (select coalesce(jsonb_agg(a.title order by a.created_at), '[]'::jsonb) from public.assignments a where a.class_id = c.id)) order by c.created_at)
+                            from public.classes c where c.teacher_id = uid), '[]'::jsonb),
+    'classes_joined', coalesce((select jsonb_agg(jsonb_build_object('class', c.name, 'name_used', m.student_name, 'joined_at', m.joined_at) order by m.joined_at)
+                            from public.class_members m join public.classes c on c.id = m.class_id where m.student_id = uid), '[]'::jsonb),
+    'submissions', coalesce((select jsonb_agg(jsonb_build_object('assignment', a.title, 'piece_id', s.piece_id, 'submitted_at', s.submitted_at) order by s.created_at)
+                            from public.submissions s join public.assignments a on a.id = s.assignment_id where s.student_id = uid), '[]'::jsonb)
+  );
+end
+$$;
+
+-- Who may call what
+revoke execute on function public.make_class_code() from public, anon, authenticated;
+revoke execute on function public.class_by_code(text) from public, anon, authenticated;
+revoke execute on function public.teaches_piece(uuid) from public, anon, authenticated;
+revoke execute on function public.create_class(text) from public, anon, authenticated;
+revoke execute on function public.set_class_closed(uuid, boolean) from public, anon, authenticated;
+revoke execute on function public.delete_class(uuid) from public, anon, authenticated;
+revoke execute on function public.create_assignment(uuid, text, text, timestamptz) from public, anon, authenticated;
+revoke execute on function public.delete_assignment(uuid) from public, anon, authenticated;
+revoke execute on function public.remove_student(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.class_preview(text) from public, anon, authenticated;
+revoke execute on function public.join_class(text, text) from public, anon, authenticated;
+revoke execute on function public.leave_class(uuid) from public, anon, authenticated;
+revoke execute on function public.my_classes() from public, anon, authenticated;
+revoke execute on function public.get_class(uuid) from public, anon, authenticated;
+revoke execute on function public.get_assignment(uuid) from public, anon, authenticated;
+revoke execute on function public.start_submission(uuid, boolean) from public, anon, authenticated;
+revoke execute on function public.submit_assignment(uuid, text) from public, anon, authenticated;
+grant execute on function public.create_class(text) to authenticated;
+grant execute on function public.set_class_closed(uuid, boolean) to authenticated;
+grant execute on function public.delete_class(uuid) to authenticated;
+grant execute on function public.create_assignment(uuid, text, text, timestamptz) to authenticated;
+grant execute on function public.delete_assignment(uuid) to authenticated;
+grant execute on function public.remove_student(uuid, uuid) to authenticated;
+grant execute on function public.class_preview(text) to authenticated;
+grant execute on function public.join_class(text, text) to authenticated;
+grant execute on function public.leave_class(uuid) to authenticated;
+grant execute on function public.my_classes() to authenticated;
+grant execute on function public.get_class(uuid) to authenticated;
+grant execute on function public.get_assignment(uuid) to authenticated;
+grant execute on function public.start_submission(uuid, boolean) to authenticated;
+grant execute on function public.submit_assignment(uuid, text) to authenticated;
