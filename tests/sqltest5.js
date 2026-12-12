@@ -85,7 +85,7 @@ function ok(c, m) { if (c) { pass++; console.log('PASS  ' + m); } else { fail++;
 
   // profile visibility
   ok(await fails('anon', null, `select public.set_profile_visibility('link')`, [], /not signed in|permission denied/), 'signed-out visitors cannot change a profile');
-  ok(await fails('authenticated', A, `select public.set_profile_visibility('hidden')`, [], /public or link/), 'only public or link are accepted for a profile');
+  ok(await fails('authenticated', A, `select public.set_profile_visibility('hidden')`, [], /public, link or private/), 'only public, link or private are accepted for a profile');
   ok((await q('authenticated', A, `select public.get_my_profile() r`)).rows[0].r.visibility === 'public', 'my profile reports its visibility');
   // Bo comments, then goes link-only
   ok((await q('anon', null, `select public.get_feedback('piece','${P2}') r`)).rows[0].r.comments[0].author_id === B, 'a public profile is linked from its comments');

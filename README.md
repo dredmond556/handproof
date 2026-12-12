@@ -79,3 +79,12 @@ A teacher creates a class (`#/classes`) and gives students its 8-character code 
 Privacy choices worth knowing: students choose the name their teacher sees when they join; teachers never see emails or unsubmitted drafts; a student can leave a class (which removes the teacher's access to what they submitted) and a teacher can remove a student; deleting an account deletes the classes it teaches. Join codes are guessed against a rate limit (15 wrong codes per hour). SQL is Part 10 of `supabase/schema.sql`; tests are `tests/sqltest8.js` and `tests/classes.js`.
 
 What it does not do yet: an assignment draft lives in the browser where it was started (the editor can't resume from the server), teachers can't grade or comment, and there's no school-wide admin, roster import or LMS sign-in. A school will also want Terms and Privacy that cover student data (FERPA and similar), which needs a lawyer.
+
+
+## Drafts across devices, private profiles, link previews, teacher page
+
+- **Drafts follow you.** A signed-in draft (and any class assignment draft) is stored on the server as you write. Account lists it with "Continue here". If another device has written more since, the editor shows a conflict screen instead of overwriting it. Long drafts are restored with sampled snapshots (about 40) and the last 12,000 points of the chart.
+- **Private profile.** Account lets you choose public, link-only or private. A private writer page returns nothing to anyone but you, even with the link.
+- **Link previews.** Share links look like `/s/p/<id>` (piece), `/s/m/<id>` (work), `/s/w/<id>` (writer). `api/share.js` returns Open Graph tags and redirects people to the real page. Private items get a generic preview. All previews use one image, `public/og.png`; there are no per-piece images.
+- **Teacher page.** `#/teachers` explains the classroom flow, shows two clearly labelled made-up replays, and states the limits.
+- **Sign-up emails.** Supabase's built-in mailer only reaches your own team. See `EMAIL.md` and `supabase/email-templates/` to set up real sending.

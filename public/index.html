@@ -557,7 +557,7 @@ function renderNav(){
     : (CONFIG.url && /^https?:$/.test(location.protocol)
         ? 'Accounts are unavailable right now, so pieces and drafts stay in this browser and are not uploaded.'
         : 'Pieces and drafts stay in this browser and are never uploaded.'))+
-    ' <span class="foot-links"><a href="#/classes">Classes</a> <a href="#/terms">Terms</a> <a href="#/privacy">Privacy</a></span>';
+    ' <span class="foot-links"><a href="#/teachers">For teachers</a> <a href="#/classes">Classes</a> <a href="#/terms">Terms</a> <a href="#/privacy">Privacy</a></span>';
 }
 var TERMS_VERSION='2026-11-12', recovering=false;
 function onEditor(){ return (location.hash||'').indexOf('#/write')===0; }
@@ -864,7 +864,7 @@ function viewLanding(){
     '<h2>For teachers</h2>'+
     '<p>Give an assignment and have students write it in Handproof. You get each submission with a replay of how it was written: the pace, the rewrites, anything pasted in. Nothing is public. Only you and the student can open it.</p>'+
     '<p class="muted">It shows how the work was typed, not whose ideas it holds, so treat it as a reason to talk to a student, not as proof.</p>'+
-    '<p style="margin-top:16px"><a class="btn" href="#/classes">Set up a class</a></p>'+
+    '<p style="margin-top:16px"><a class="btn primary" href="#/teachers">How it works for teachers</a> <a class="btn" href="#/classes">Set up a class</a></p>'+
   '</section>'+
   '<section class="block wrap">'+
     '<h2>Each kind of work leaves a different kind of record</h2>'+
@@ -2813,6 +2813,105 @@ function showDraftConflict(pieceId){
   });
 }
 
+/* ---------- for teachers ---------- */
+/* Builds replay data for the clearly-labelled examples: states = [{t:seconds, text, paste}] */
+function demoReplay(states){
+  var snaps=[], series=[], i, prevLen=0, prevT=0;
+  series.push([0,0,0]);
+  states.forEach(function(st,idx){
+    snaps.push({t:st.t,text:st.text,paste:st.paste||0});
+    var steps=st.paste?1:Math.max(1,Math.round((st.t-prevT)/2));
+    for(i=1;i<=steps;i++){
+      var tt=prevT+(st.t-prevT)*i/steps, ln=Math.round(prevLen+(st.text.length-prevLen)*i/steps);
+      series.push([Math.round(tt*1000),ln,(i===steps&&st.paste)?st.paste:0]);
+    }
+    prevLen=st.text.length; prevT=st.t;
+  });
+  return {snaps:snaps,series:series};
+}
+var DEMO_A=[
+  {t:14,text:'The market on Saturday smells like'},
+  {t:41,text:'The market on Saturday smells like oranges and diesel. My grandmother walks'},
+  {t:78,text:'The market on Saturday smells like oranges and diesel. My grandmother walks through it like she owns the place, which in a way she does.'},
+  {t:96,text:'The market on Saturday smells like oranges and diesel. My grandmother walks through it like she owns the place.'},
+  {t:150,text:'The market on Saturday smells like oranges and diesel. My grandmother walks through it like she owns the place. She taps every melon and tells the sellers what is wrong with them, and they thank her for it.'},
+  {t:212,text:'The market on Saturday smells like oranges and diesel. My grandmother walks through it like she owns the place. She taps every melon and tells the sellers what is wrong with them, and they thank her for it. I carry the bags and learn the names of things.'}
+];
+var PASTE_TEXT=' The market is a central feature of community life, offering fresh produce, social interaction and a sense of belonging. Vendors build lasting relationships with regular customers, and the sensory experience of the market, from the aroma of ripe fruit to the sound of bargaining, creates a vivid atmosphere that reflects the cultural identity of the neighbourhood as a whole.';
+var DEMO_B=[
+  {t:18,text:'The market on Saturday is'},
+  {t:41,text:'The market on Saturday is'+PASTE_TEXT,paste:PASTE_TEXT.length},
+  {t:63,text:'The market on Saturday is'+PASTE_TEXT+' I like it.'}
+];
+function viewTeachers(){
+  document.title='For teachers · Handproof';
+  app.innerHTML=
+  '<div class="wrap hero">'+
+    '<h1>See how each assignment was written.</h1>'+
+    '<p class="lede">Students write in Handproof. You open each submission and watch it come together: the pauses, the rewrites, anything pasted in. No detector scores, no guessing from a finished page.</p>'+
+    '<div class="cta-row"><a class="btn primary" href="#/classes">Set up a class</a><a class="btn" href="#/browse">See real work on Handproof</a></div>'+
+    '<p class="muted hero-note">Free. Students need an account, and joining takes about a minute.</p>'+
+  '</div>'+
+  '<section class="block wrap">'+
+    '<h2>How it works in a class</h2>'+
+    '<ol class="steps">'+
+      '<li><b>Make a class.</b> You get a join code and a link. Students open it, create an account if they need one, and enter the name you know them by.</li>'+
+      '<li><b>Add an assignment.</b> Give it a title, instructions and a due date. Students write it in Handproof’s editor, and can pick up their draft on another device.</li>'+
+      '<li><b>Open the submissions.</b> You get a table of who has submitted, with word counts, writing time and pasted text. One click opens the replay and an integrity check.</li>'+
+    '</ol>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>What a replay looks like</h2>'+
+    '<p>These two examples were made up to show you what to look for. They aren’t real students. Press Play on each.</p>'+
+    '<div class="two demo">'+
+      '<div><h3>Written over several minutes</h3><div id="demoA"></div><p class="muted">Short bursts, a clause cut and rewritten, steady growth. This is what composing looks like.</p></div>'+
+      '<div><h3>Mostly pasted</h3><div id="demoB"></div><p class="muted">A few words, then a large block arrives at once. The pasted characters are marked, and the page counts them.</p></div>'+
+    '</div>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>What it can and can’t tell you</h2>'+
+    '<div class="two">'+
+      '<div><h3>It shows</h3><ul>'+
+        '<li>How the text grew over time, including what was deleted.</li>'+
+        '<li>Which text was pasted in, and how much.</li>'+
+        '<li>That the record wasn’t edited afterwards. The server timestamps each step and links it to the last.</li>'+
+      '</ul></div>'+
+      '<div><h3>It doesn’t show</h3><ul>'+
+        '<li>Whether someone retyped text from another source, an AI tool included. That can look like typing, though it usually lacks the pauses and rewrites.</li>'+
+        '<li>Whose ideas they were.</li>'+
+        '<li>Work drafted elsewhere and pasted in. Students who dictate, use assistive tools, or draft offline will look different, and that isn’t misconduct.</li>'+
+      '</ul></div>'+
+    '</div>'+
+    '<p>So treat it as a reason to talk to a student, not as proof. The submission page says so too.</p>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>Privacy for students</h2>'+
+    '<ul>'+
+      '<li>Submissions are private. Only the student and the teacher can open one. They never appear in Browse or on a public page.</li>'+
+      '<li>You see the name the student gave when joining, not their email, and never a draft they haven’t submitted.</li>'+
+      '<li>Students are told, before they join and before they start, that you can watch a replay including deleted text.</li>'+
+      '<li>A student can leave a class, which removes your access to what they submitted. You can remove a student too.</li>'+
+    '</ul>'+
+    '<p class="muted">Handproof is new. If your school needs formal student-data terms before you can use it, ask us first; the Terms and Privacy pages are the current ones.</p>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>Questions teachers ask</h2>'+
+    '<details class="how"><summary>What if a student switches to another device?</summary><p>Their draft is saved to their account as they write, so they can continue it from a phone, a laptop or a school computer. The page warns them if two devices have been editing the same draft.</p></details>'+
+    '<details class="how"><summary>Can students edit after submitting?</summary><p>No. Submitting locks the piece and its record. You see exactly what was handed in.</p></details>'+
+    '<details class="how"><summary>Do I need to install anything?</summary><p>No. It runs in a browser on a computer or phone, and can be added to a home screen like an app.</p></details>'+
+    '<details class="how"><summary>Does it work for art, music or film?</summary><p>Students can share those too, but the class tools today are for writing assignments.</p></details>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>Try it with one assignment</h2>'+
+    '<p>Make a class, join it yourself from another browser as a student, and submit something. It takes about five minutes and shows you exactly what your students will see.</p>'+
+    '<p style="margin-top:16px"><a class="btn primary" href="#/classes">Set up a class</a></p>'+
+    '<div class="gap"></div>'+
+  '</section>';
+  var a=document.getElementById('demoA'), b=document.getElementById('demoB');
+  if(a) mountReplay(a,demoReplay(DEMO_A),'Example: written over time',{autoplay:false});
+  if(b) mountReplay(b,demoReplay(DEMO_B),'Example: mostly pasted',{autoplay:false});
+}
+
 /* ---------- classes ---------- */
 var JOIN_KEY='handproof.join.v1';
 function newDraft(){ return {title:'',text:'',snaps:[],series:[],backspaces:0,pasted:0,pasteEvents:0,clock:0,last:0,active:0,lastSnapText:'',pendingPaste:0,mode:null,cloud:null,outSeries:[],outSnaps:[],sentClock:0}; }
@@ -3154,6 +3253,7 @@ function route(){
   else if(a==='make'){ var mid=b; try{ mid=decodeURIComponent(b); }catch(e){} viewMake(mid); }
   else if(a==='m'){ var xid=b; try{ xid=decodeURIComponent(b); }catch(e){} viewWork(xid); }
   else if(a==='w'){ var wid=b; try{ wid=decodeURIComponent(b); }catch(e){} viewWriter(wid); }
+  else if(a==='teachers') viewTeachers();
   else if(a==='classes') viewClasses();
   else if(a==='join'){ var jc=b; try{ jc=decodeURIComponent(b); }catch(e){} viewJoin(jc); }
   else if(a==='class'){ var cid=b; try{ cid=decodeURIComponent(b); }catch(e){} viewClass(cid); }

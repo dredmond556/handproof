@@ -33,7 +33,7 @@ const robots = (page) => page.$('meta[name="robots"][data-dyn]');
   // publish one link-only piece and one public piece
   const hidden = await write(pa, 'Hidden Harbor', true);
   ok(await pa.isVisible('#visnote') && !!(await robots(pa)), 'a link-only piece shows its note to the owner and asks search engines to skip it');
-  ok(await pa.isVisible('#vispanel') && (await pa.inputValue('#vislink')) === hidden && (await pa.isChecked('input[name=vis][value=unlisted]')), 'the owner sees the visibility panel with the link');
+  ok(await pa.isVisible('#vispanel') && (await pa.inputValue('#vislink')) === hidden.replace(/\/#\/p\//, '/s/p/') && (await pa.isChecked('input[name=vis][value=unlisted]')), 'the owner sees the visibility panel with the link');
   const open = await write(pa, 'Open Harbor', false);
   ok(!(await pa.isVisible('#visnote')) && !(await robots(pa)), 'a public piece shows no link-only note and no noindex');
 
