@@ -3175,3 +3175,109 @@ grant execute on function public.get_class(uuid) to authenticated;
 grant execute on function public.get_assignment(uuid) to authenticated;
 grant execute on function public.start_submission(uuid, boolean) to authenticated;
 grant execute on function public.submit_assignment(uuid, text) to authenticated;
+
+------------------------------------------------------------------------------
+-- Part 11: drafts that follow you across devices, and a private profile.
+--   resume_piece  rebuilds an unfinished draft from what the server already stored, so it can be continued anywhere.
+--   piece_head    a cheap check of how many batches the server has, to notice a draft that moved on elsewhere.
+--   profile visibility 'private': nobody but you can open your writer page, even with the link. Safe to re-run.
+------------------------------------------------------------------------------
+
+alter table public.profiles drop constraint if exists profiles_visibility_check;
+alter table public.profiles add constraint profiles_visibility_check check (visibility in ('public', 'link', 'private'));
+
+create or replace function public.set_profile_visibility(p_value text) returns text
+language plpgsql security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user();
+begin
+  if p_value is null or p_value not in ('public', 'link', 'private') then raise exception 'Choose public, link or private.'; end if;
+  update public.profiles set visibility = p_value where id = uid;
+  return p_value;
+end
+$$;
+
+create or replace function public.get_public_profile(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare pr public.profiles%rowtype;
+begin
+  select * into pr from public.profiles where id = p_id;
+  if not found then return null; end if;
+  if pr.visibility = 'private' and pr.id is distinct from auth.uid() then return null; end if;
+  return jsonb_build_object(
+    'id', pr.id, 'name', pr.display_name, 'bio', pr.bio, 'website', pr.website, 'contact', pr.contact,
+    'visibility', pr.visibility, 'mine', coalesce(pr.id = auth.uid(), false),
+    'blocked', exists (select 1 from public.blocks b where b.blocker_id = auth.uid() and b.blocked_id = pr.id),
+    'joined', pr.created_at,
+    'pieces', coalesce((
+      select jsonb_agg(to_jsonb(x) order by x.published_at desc)
+      from (
+        select pc.id, pc.title, pr.display_name as author, null::uuid as author_id, pc.published_at,
+               pc.active_seconds, pc.word_count, pc.pasted_chars, pc.paste_events, pc.suspect_batches,
+               jsonb_array_length(pc.replay -> 'snapshots') as snapshot_count, pc.spark, pc.band_times
+          from public.pieces pc
+         where pc.author_id = pr.id and pc.status = 'published' and pc.visibility = 'public'
+         order by pc.published_at desc limit 50
+      ) x), '[]'::jsonb),
+    'works', public.work_rows(pr.id, null, 50, 0)
+  );
+end
+$$;
+
+create or replace function public.piece_head(p_piece uuid) returns int
+language plpgsql stable security definer set search_path = ''
+as $$
+declare uid uuid := public.require_user(); n int;
+begin
+  select batch_count into n from public.pieces where id = p_piece and author_id = uid and status = 'draft';
+  return n;
+end
+$$;
+
+create or replace function public.resume_piece(p_piece uuid) returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  uid uuid := public.require_user();
+  pc public.pieces%rowtype;
+  snaps jsonb; ser jsonb; clk bigint; asg jsonb := null;
+begin
+  select * into pc from public.pieces where id = p_piece and author_id = uid and status = 'draft';
+  if not found then return null; end if;
+
+  select coalesce(sum(claimed_ms), 0) into clk from public.piece_batches where piece_id = p_piece;
+
+  select coalesce(jsonb_agg(x.pt order by x.seq, x.o), '[]'::jsonb) into ser
+    from (select b.seq, e.o, e.pt
+            from public.piece_batches b, lateral jsonb_array_elements(b.series) with ordinality as e(pt, o)
+           where b.piece_id = p_piece
+           order by b.seq desc, e.o desc limit 12000) x;
+
+  with s as (
+    select e.sn, row_number() over (order by b.seq, e.o) as rn, count(*) over () as tot
+      from public.piece_batches b, lateral jsonb_array_elements(b.snapshots) with ordinality as e(sn, o)
+     where b.piece_id = p_piece)
+  select coalesce(jsonb_agg(sn order by rn), '[]'::jsonb) into snaps
+    from s where rn = tot or (rn - 1) % greatest(1, ceil(tot / 40.0)::int) = 0;
+
+  select jsonb_build_object('id', a.id, 'title', a.title, 'class_id', c.id, 'class_name', c.name,
+                            'teacher', coalesce(t.display_name, 'Teacher'), 'due_at', a.due_at, 'instructions', a.instructions)
+    into asg
+    from public.submissions s
+    join public.assignments a on a.id = s.assignment_id
+    join public.classes c on c.id = a.class_id
+    left join public.profiles t on t.id = c.teacher_id
+   where s.piece_id = p_piece and s.student_id = uid;
+
+  return jsonb_build_object(
+    'id', pc.id, 'title', pc.title, 'visibility', pc.visibility,
+    'text', coalesce(snaps -> -1 ->> 'text', ''),
+    'snaps', snaps, 'series', ser, 'clock', clk, 'batches', pc.batch_count, 'assignment', asg);
+end
+$$;
+
+revoke execute on function public.piece_head(uuid) from public, anon, authenticated;
+revoke execute on function public.resume_piece(uuid) from public, anon, authenticated;
+grant execute on function public.piece_head(uuid) to authenticated;
+grant execute on function public.resume_piece(uuid) to authenticated;

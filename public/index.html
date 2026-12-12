@@ -525,7 +525,7 @@ var CONFIG=window.HANDPROOF_CONFIG||{url:'',key:''};
 var sb=null, user=null;
 /* What the address looked like when the page opened: an email link brings tokens (or an error) in the part after the #. Read it before the sign-in library clears it. */
 var arrival=(function(){ var h=location.hash||''; if(/[#&]error(_code|_description)?=/.test(h)) return 'error'; if(/[#&]access_token=/.test(h)&&!/type=recovery/.test(h)) return 'signin'; return ''; })();
-var authReady=false, signupIntent=false;
+var authReady=false, signupIntent=false, headChecked=null;
 var arrivalNote=arrival==='error'?'That link didn’t work. It may have expired or already been used (some email apps open links early). Sign in below, or ask for a new link.':'';
 try{
   if(window.HANDPROOF_CLIENT) sb=window.HANDPROOF_CLIENT;
@@ -561,14 +561,14 @@ function initAuth(){
     if(user && goPendingJoin()) return;
     if(arrival==='signin' && user){ arrivalNote='Email confirmed. You’re signed in.'; arrival=''; renderNav(); if(location.hash!=='#/account') location.hash='#/account'; else route(); return; }
     if(arrival==='error'){ arrival=''; renderNav(); if(location.hash!=='#/account') location.hash='#/account'; else route(); return; }
-    renderNav(); if(!onEditor() || (draft&&draft.assignment)) route();
+    renderNav(); if(!onEditor() || (draft&&(draft.assignment||draft.mode==='cloud'))) route();
   },function(){ authReady=true; if(!onEditor()) route(); });
   sb.auth.onAuthStateChange(function(ev,s){
     var nu=(s&&s.user)||null, changed=(nu&&nu.id)!==(user&&user.id);
     user=nu; renderNav();
     if(ev==='PASSWORD_RECOVERY'){ recovering=true; if(location.hash==='#/account') route(); else location.hash='#/account'; return; }
     if(changed && nu && goPendingJoin()) return;
-    if(changed && (!onEditor() || (draft&&draft.assignment))) route();
+    if(changed && (!onEditor() || (draft&&(draft.assignment||draft.mode==='cloud')))) route();
   });
 }
 function cloudPiece(r){
@@ -944,13 +944,36 @@ function viewLanding(){
 function viewEditor(){
   document.title='Write · Handproof';
   var fresh=function(){ return {title:'',text:'',snaps:[],series:[],backspaces:0,pasted:0,pasteEvents:0,clock:0,last:0,active:0,lastSnapText:'',pendingPaste:0,mode:null,cloud:null,outSeries:[],outSnaps:[],sentClock:0}; };
+  if(draft && cloudOn() && (draft.assignment || draft.mode==='cloud') && !authReady){
+    /* a draft that records to an account needs to know who is signed in before it can be shown */
+    app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>'; return;
+  }
   if(draft && draft.assignment){
-    /* an assignment draft only works with the account that started it, so wait until we know who is signed in */
-    if(!authReady){ app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading…</p></div>'; return; }
+    /* an assignment draft only works with the account that started it */
     if(!user || !draft.cloud || draft.cloud.uid!==user.id){
       app.innerHTML='<div class="wrap narrow"><h1>Sign in to continue</h1><p>This draft is for “'+esc(draft.assignment.title)+'” in '+esc(draft.assignment.class_name)+'. It was recorded to an account, so it can only be finished from that account.</p><p><a class="btn primary" href="#/account">Sign in</a></p></div>';
       return;
     }
+  }
+  if(draft && draft.mode==='cloud' && draft.cloud && user && draft.cloud.uid===user.id && headChecked!==draft.cloud.id){
+    /* before showing a draft, make sure it hasn't been continued or finished on another device */
+    var hid=draft.cloud.id;
+    app.innerHTML='<div class="wrap narrow"><p class="muted" role="status">Loading your draft…</p></div>';
+    rpc('piece_head',{p_piece:hid}).then(function(n){
+      headChecked=hid;
+      if(!draft||!draft.cloud||draft.cloud.id!==hid||!onEditor()) return;
+      if(n===null||n===undefined){
+        if(draft.assignment){
+          draft=null; store.remove(DRAFT_KEY);
+          app.innerHTML='<div class="wrap narrow"><h1>This draft is gone</h1><p>It was submitted, restarted or deleted somewhere else.</p><p><a class="btn primary" href="#/classes">Back to your classes</a></p></div>';
+          return;
+        }
+        draft.mode='local'; draft.cloud=null; draft.outSeries=[]; draft.outSnaps=[]; store.set(DRAFT_KEY,draft);
+      }else if(draft.seq===undefined||draft.seq===null){ draft.seq=n; store.set(DRAFT_KEY,draft); }
+      else if(n>draft.seq){ showDraftConflict(hid); return; }
+      viewEditor();
+    },function(){ headChecked=hid; if(onEditor()) viewEditor(); });
+    return;
   }
   if(!draft) draft=fresh();
   var cls=draft.assignment||null;
@@ -1016,7 +1039,7 @@ function viewEditor(){
     if(draft.cloud) return Promise.resolve(draft.cloud.id);
     if(!creating){
       creating=rpc('create_piece',{p_title:draft.title||'Untitled'}).then(function(id){
-        draft.cloud={id:id,uid:user.id}; creating=null; store.set(DRAFT_KEY,draft); return id;
+        draft.cloud={id:id,uid:user.id}; draft.seq=0; headChecked=id; creating=null; store.set(DRAFT_KEY,draft); return id;
       },function(e){ creating=null; throw e; });
     }
     return creating;
@@ -1029,7 +1052,7 @@ function viewEditor(){
       var claimed=Math.max(0,Math.round(draft.clock-draft.sentClock)), prevSent=draft.sentClock;
       draft.sentClock=draft.clock;
       return rpc('append_batch',{p_piece:id,p_claimed_ms:claimed,p_series:s,p_snapshots:n,p_title:draft.title||null}).then(function(r){
-        if(draft) store.set(DRAFT_KEY,draft); return r;
+        if(draft){ if(r&&typeof r.seq==='number') draft.seq=r.seq; store.set(DRAFT_KEY,draft); } return r;
       },function(e){
         draft.outSeries=s.concat(draft.outSeries); draft.outSnaps=n.concat(draft.outSnaps); draft.sentClock=prevSent;
         throw e;
@@ -1682,9 +1705,10 @@ function viewAccount(){
       '<label for="pc">How to contact you</label>'+
       '<input class="title-input small" id="pc" type="text" maxlength="200" placeholder="An email address, a handle, or a link" value="'+esc(me.contact||'')+'">'+
       '<p class="muted small-note">Shown publicly exactly as typed, so use an address you’re fine with strangers and spam bots seeing. We never show your sign-in email.</p>'+
-      visPickerHTML('pvis',me.visibility==='link'?'link':'public','Who can find your writer page',[
-        ['public','Public','Your name on pieces and comments links to this page.'],
-        ['link','Link only','Your name on pieces and comments is plain text, and search engines are asked to skip the page. Anyone with its address can still open it and read everything on it.']])+
+      visPickerHTML('pvis',(me.visibility==='link'||me.visibility==='private')?me.visibility:'public','Who can find your writer page',[
+        ['public','Public','Your name on pieces and comments links to this page, and you’re listed under Artists.'],
+        ['link','Link only','Your name on pieces and comments is plain text, and search engines are asked to skip the page. Anyone with its address can still open it and read everything on it.'],
+        ['private','Private','Only you can open your writer page, even with its address. Your name still shows on any piece you publish publicly. Class submissions are always private either way.']])+
       '<div class="row"><button class="btn primary" id="savepf" type="button">Save profile</button> <a class="btn" id="viewpf" href="#/w/'+encodeURIComponent(me.id)+'">View public page</a> <span class="muted" id="pmsg" role="status" aria-live="polite"></span></div>';
     document.getElementById('savepf').addEventListener('click',function(){
       var m=document.getElementById('pmsg'), btn=this; btn.disabled=true; m.textContent='Saving…';
@@ -1725,13 +1749,21 @@ function viewAccount(){
             (gone?'<br><span class="muted">Removed: '+esc(r.removed_reason||'it broke the rules')+'</span>':'')+'</span>'+
           '<span class="hide-s muted">'+fmtDate(Date.parse(pub||gone?r.published_at:r.created_at))+'</span>'+
           '<span class="hide-s muted">'+fmtDur(r.active_seconds||0)+'</span>'+
-          '<span>'+(pub?pasteChip({pasted:Number(r.pasted_chars)||0})+(r.visibility==='unlisted'?' <span class="chip">Link only</span>':'')+(r.visibility==='private'?' <span class="chip">Class submission</span>':''):gone?'<span class="chip flag">Removed</span>':'<span class="chip yellow">Unfinished draft</span>')+'</span>'+
+          '<span>'+(pub?pasteChip({pasted:Number(r.pasted_chars)||0})+(r.visibility==='unlisted'?' <span class="chip">Link only</span>':'')+(r.visibility==='private'?' <span class="chip">Class submission</span>':''):gone?'<span class="chip flag">Removed</span>':'<span class="chip yellow">Unfinished draft</span> <button class="linkbtn" type="button" data-resume="'+esc(r.id)+'">Continue here</button>')+'</span>'+
           (pub&&r.visibility==='private'?'<span></span>':'<button class="linkbtn danger" type="button" data-cdel="'+esc(r.id)+'">Delete</button>')+'</div>';
       }).join('')+'</div>';
     },function(){ if(alive) document.getElementById('cl').innerHTML='<p class="muted">Couldn’t load your pieces. Try again in a moment.</p>'; });
   }
   list(); worklist();
   document.getElementById('cl').addEventListener('click',function(e){
+    var rb=e.target.closest('[data-resume]');
+    if(rb){
+      if(draft && draft.text && draft.text.trim() && (!draft.cloud || draft.cloud.id!==rb.getAttribute('data-resume')) && draft.mode!=='cloud'
+         && !confirm('The draft in this browser isn’t saved to an account, so continuing this one throws it away. Continue anyway?')) return;
+      rb.disabled=true;
+      resumeOnThisDevice(rb.getAttribute('data-resume')).catch(function(){ rb.disabled=false; rb.textContent='Couldn’t load it. Try again'; });
+      return;
+    }
     var b=e.target.closest('[data-cdel]'); if(!b) return;
     if(!confirm('Delete this piece and its recording? Its public link will stop working. This can’t be undone.')) return;
     b.disabled=true;
@@ -2705,9 +2737,9 @@ function viewWriter(id){
   if(!/^[0-9a-f-]{36}$/i.test(id)){ missing('That link doesn’t look right.'); return; }
   rpc('get_public_profile',{p_id:id}).then(function(d){
     if(!alive) return;
-    if(!d){ missing('The account may have been deleted.'); return; }
+    if(!d){ missing('The account may have been deleted, or the person keeps their page private.'); return; }
     document.title=d.name+' · Handproof';
-    setRobots(d.visibility==='link');
+    setRobots(d.visibility!=='public');
     var list=(d.pieces||[]).map(cloudPiece);
     var links=[];
     if(d.website && safeUrl(d.website)) links.push('<p class="pf-line"><span class="muted">Website</span> <a href="'+esc(d.website)+'" rel="noopener noreferrer nofollow ugc" target="_blank">'+esc(d.website.replace(/^https?:\/\//i,''))+'</a></p>');
@@ -2716,6 +2748,7 @@ function viewWriter(id){
     '<div class="wrap">'+
       '<div class="who"><div class="avatar" aria-hidden="true">'+esc((d.name||'W').charAt(0).toUpperCase())+'</div>'+
         '<div><h1 style="margin:0">'+esc(d.name)+'</h1><p class="byline" style="margin:4px 0 0">On Handproof since '+fmtDate(Date.parse(d.joined))+'</p></div></div>'+
+      (d.mine&&d.visibility==='private'?'<p><span class="chip">Private</span> <span class="muted">Only you can open this page. Change this in Account.</span></p>':'')+
       (d.mine&&d.visibility==='link'?'<p><span class="chip">Link only</span> <span class="muted">This page isn’t linked from your pieces. Only people with its address can find it. Change this in Account.</span></p>':'')+
       (d.bio?'<p class="pf-bio">'+esc(d.bio)+'</p>':'')+
       links.join('')+
@@ -2733,6 +2766,37 @@ function viewWriter(id){
       rpc(d.blocked?'unblock_user':'block_user',{p_id:d.id}).then(function(){ if(alive) viewWriter(id); },function(){ bb.disabled=false; if(alive) msg.textContent='Couldn’t do that just now. Try again.'; });
     });
   },function(){ if(alive) missing('Couldn’t load this profile right now. Try again in a moment.'); });
+}
+
+/* ---------- continuing a draft on another device ---------- */
+function draftFromServer(r){
+  var d=newDraft(), act=0, bs=0, pst=0, pe=0, prev=null;
+  (r.series||[]).forEach(function(p){
+    if(prev){ var gap=p[0]-prev[0]; if(gap>=0&&gap<30000) act+=gap; if(p[1]<prev[1]) bs++; }
+    if(p[2]>0){ pst+=p[2]; pe++; }
+    prev=p;
+  });
+  d.title=r.title||''; d.text=r.text||''; d.snaps=r.snaps||[]; d.series=r.series||[];
+  d.clock=Number(r.clock)||0; d.sentClock=d.clock; d.active=act; d.backspaces=bs; d.pasted=pst; d.pasteEvents=pe;
+  d.lastSnapText=d.text; d.mode='cloud'; d.cloud={id:r.id,uid:user.id}; d.seq=r.batches; d.assignment=r.assignment||null;
+  return d;
+}
+/* loads the server's copy of an unfinished piece into this browser and opens the editor */
+function resumeOnThisDevice(pieceId){
+  return rpc('resume_piece',{p_piece:pieceId}).then(function(r){
+    if(!r) throw new Error('That draft is no longer there.');
+    draft=draftFromServer(r); headChecked=pieceId; store.set(DRAFT_KEY,draft);
+    location.hash='#/write'; if(onEditor()) route();
+  });
+}
+function showDraftConflict(pieceId){
+  app.innerHTML='<div class="wrap narrow"><h1>This draft moved on</h1>'+
+    '<p>You kept writing it on another device, so the copy in this browser is out of date. Load the latest version to carry on. Anything you typed here since then won’t be sent.</p>'+
+    '<p><button class="btn primary" type="button" id="usesrv">Load the latest version</button> <a class="btn" href="#/">Not now</a> <span class="muted" id="cfmsg" role="status" aria-live="polite"></span></p></div>';
+  document.getElementById('usesrv').addEventListener('click',function(){
+    this.disabled=true; var m=document.getElementById('cfmsg'); m.textContent='Loading…';
+    resumeOnThisDevice(pieceId).catch(function(e){ document.getElementById('usesrv').disabled=false; m.textContent=failText(e); });
+  });
 }
 
 /* ---------- classes ---------- */
@@ -3024,7 +3088,7 @@ function viewAssignment(id){
     }else if(st==='writing' && local){
       action='<p>'+stateChip('writing')+'</p><p><a class="btn primary" href="#/write">Continue writing</a></p>';
     }else if(st==='writing'){
-      action='<p>'+stateChip('writing')+'</p><p>You started this in another browser, or that draft was cleared. Drafts are kept in the browser where you write them. You can start over here.</p><p><button class="btn primary" type="button" id="go" data-restart="1">Start over</button> <span class="muted" id="gmsg" role="status" aria-live="polite"></span></p>';
+      action='<p>'+stateChip('writing')+'</p><p>You started this on another device or browser. Pick it up here: what you wrote so far is saved to your account.</p><p><button class="btn primary" type="button" id="cont">Continue writing</button> <button class="btn" type="button" id="go" data-restart="1">Start over</button> <span class="muted" id="gmsg" role="status" aria-live="polite"></span></p>';
     }else{
       action='<p><button class="btn primary" type="button" id="go">Start writing</button> <span class="muted" id="gmsg" role="status" aria-live="polite"></span></p>';
     }
@@ -3037,13 +3101,18 @@ function viewAssignment(id){
         '<p class="muted">Write it in one browser. Your draft is saved there as you go, and submitting is final.</p></div>')+
       '<div class="gap"></div>'+
     '</div>';
+    var cont=document.getElementById('cont');
+    if(cont) cont.addEventListener('click',function(){
+      var m=document.getElementById('gmsg'); cont.disabled=true; m.textContent='Loading your draft…';
+      resumeOnThisDevice(mine.piece_id).catch(function(err){ cont.disabled=false; if(alive) m.textContent=failText(err); });
+    });
     var go=document.getElementById('go');
     if(go) go.addEventListener('click',function(){
       var restart=go.getAttribute('data-restart')==='1', m=document.getElementById('gmsg');
       if(restart && !confirm('Start over? What you wrote so far for this assignment is thrown away.')) return;
       go.disabled=true; m.textContent='Starting…';
       rpc('start_submission',{p_assignment:a.id,p_restart:restart}).then(function(r){
-        var d=newDraft(); d.mode='cloud'; d.cloud={id:r.piece_id,uid:user.id}; d.title=a.title;
+        var d=newDraft(); d.mode='cloud'; d.cloud={id:r.piece_id,uid:user.id}; d.seq=0; d.title=a.title; headChecked=r.piece_id;
         d.assignment={id:a.id,title:a.title,class_id:a.class_id,class_name:a.class_name,teacher:a.teacher,due_at:a.due_at,instructions:a.instructions};
         draft=d; store.set(DRAFT_KEY,draft);
         location.hash='#/write';
