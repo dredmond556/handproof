@@ -17,7 +17,7 @@ const text = (page) => page.textContent('#app');
 
   // landing mentions teachers
   await pt.goto(base + '#/'); await pt.waitForTimeout(500);
-  ok(/For teachers/.test(await text(pt)) && (await pt.$$('a[href="#/classes"]')).length >= 2, 'the homepage has a For teachers section and the footer links to Classes');
+  ok(/For teachers/.test(await text(pt)) && (await pt.$$('a[href="#/teachers"]')).length >= 1 && (await pt.$$('a[href="#/classes"]')).length >= 1, 'the homepage has a For teachers section and the footer links to Classes');
 
   // teacher creates a class
   await pt.goto(base + '#/classes'); await pt.waitForTimeout(900);

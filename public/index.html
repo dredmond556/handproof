@@ -281,7 +281,8 @@
   .legal h2{font-size:22px; margin:34px 0 10px;}
   .legal p, .legal li{max-width:68ch;}
   .legal .updated{color:var(--stone); margin-top:-4px;}
-  .foot-links a{margin-left:14px; color:inherit;}
+  .foot-links{display:block; margin-top:8px;}
+  .foot-links a{margin-right:16px; color:inherit;}
   .check{display:flex; gap:10px; align-items:flex-start; font-weight:500; margin:18px 0 0; max-width:520px;}
   .check input{margin-top:4px; flex:none; width:18px; height:18px;}
   .report-box{margin-top:30px; max-width:560px;}
@@ -353,8 +354,8 @@
     </a>
     <nav aria-label="Main">
       <a href="#/browse" data-route="browse">Browse</a>
-      <a href="#/make" data-route="make">Share work</a>
-      <a href="#/profile" data-route="profile">Profile</a>
+      <a href="#/make" data-route="make">Upload</a>
+      <a href="#/profile" data-route="profile" id="nav-profile">Profile</a>
       <a href="#/account" data-route="account" id="nav-account" hidden>Sign in</a>
       <a href="#/write" class="btn primary" data-route="write">Write</a>
     </nav>
@@ -552,12 +553,13 @@ function rpc(name,args){
 function renderNav(){
   var a=document.getElementById('nav-account'), f=document.getElementById('foot');
   if(a){ a.hidden=!cloudOn(); a.textContent=user?'Account':'Sign in'; }
+  var pf=document.getElementById('nav-profile'); if(pf) pf.hidden=cloudOn()&&!user;
   if(f) f.innerHTML=(cloudOn()
     ? 'Pieces you publish while signed in are stored on Handproof’s server and have a link. Signed-out drafts stay in this browser.'
     : (CONFIG.url && /^https?:$/.test(location.protocol)
         ? 'Accounts are unavailable right now, so pieces and drafts stay in this browser and are not uploaded.'
         : 'Pieces and drafts stay in this browser and are never uploaded.'))+
-    ' <span class="foot-links"><a href="#/teachers">For teachers</a> <a href="#/classes">Classes</a> <a href="#/terms">Terms</a> <a href="#/privacy">Privacy</a></span>';
+    ' <span class="foot-links"><a href="#/creators">For creators</a> <a href="#/teachers">For teachers</a> <a href="#/classes">Classes</a> <a href="#/terms">Terms</a> <a href="#/privacy">Privacy</a></span>';
 }
 var TERMS_VERSION='2026-11-12', recovering=false;
 function onEditor(){ return (location.hash||'').indexOf('#/write')===0; }
@@ -847,28 +849,21 @@ function viewLanding(){
   app.innerHTML=
   '<div class="wrap hero">'+
     '<h1>See how it was made.</h1>'+
-    '<p class="lede">Handproof is where writers, artists, photographers, musicians and filmmakers publish their work together with a record of how they made it. An AI detector guesses from the finished piece. Handproof lets you watch it come together.</p>'+
-    '<div class="cta-row"><a class="btn primary" href="#/write">Start writing</a><a class="btn" href="#/make">Share art, photo, music or film</a><a class="btn" href="#/browse">Browse work</a></div>'+
-    '<p class="muted hero-note">Free. An account is the easiest way to keep your work and let other people see it.</p>'+
+    '<p class="lede">Writers, artists, photographers, musicians and filmmakers publish their work here with a record of how they made it. An AI detector guesses from the finished piece. Handproof lets you watch it come together.</p>'+
+    '<div class="cta-row"><a class="btn primary" href="#/write">Start writing</a><a class="btn" href="#/browse">Browse work</a></div>'+
+    '<p class="muted hero-note">Free. Creator? <a href="#/creators">Link your process in a video description</a>. Teaching? <a href="#/teachers">See how teachers use it</a>.</p>'+
   '</div>'+
   '<div id="feat"></div>'+
   '<section class="block wrap">'+
     '<h2>How it works</h2>'+
     '<ol class="steps">'+
-      '<li><b>Make it.</b> Write in Handproof, or upload the files from each stage of your art, photo, music or film.</li>'+
+      '<li><b>Make it.</b> Write in Handproof, or upload the files from each stage of your work.</li>'+
       '<li><b>We record it.</b> The server stamps every step with its own clock and links each one to the last, so the order can’t be quietly rearranged.</li>'+
       '<li><b>Anyone can check it.</b> You get a public page with the finished work, a replay of how it came together, and a check that the record is intact.</li>'+
     '</ol>'+
   '</section>'+
   '<section class="block wrap">'+
-    '<h2>For teachers</h2>'+
-    '<p>Give an assignment and have students write it in Handproof. You get each submission with a replay of how it was written: the pace, the rewrites, anything pasted in. Nothing is public. Only you and the student can open it.</p>'+
-    '<p class="muted">It shows how the work was typed, not whose ideas it holds, so treat it as a reason to talk to a student, not as proof.</p>'+
-    '<p style="margin-top:16px"><a class="btn primary" href="#/teachers">How it works for teachers</a> <a class="btn" href="#/classes">Set up a class</a></p>'+
-  '</section>'+
-  '<section class="block wrap">'+
-    '<h2>Each kind of work leaves a different kind of record</h2>'+
-    '<p>Writing is recorded live as you type. Art, photos, music and film are made in other tools, so you upload the files from each stage and Handproof stamps them with its own clock. Acting is planned.</p>'+
+    '<h2>What each kind of work records</h2>'+
     '<div class="crafts">'+
       '<div class="craft-tabs" role="tablist" aria-label="Crafts">'+
         Object.keys(CRAFTS).map(function(k){
@@ -878,21 +873,12 @@ function viewLanding(){
       '</div>'+
       '<div class="craft-panel" id="craft-panel" role="tabpanel" tabindex="0"></div>'+
     '</div>'+
+    '<p class="muted" style="margin-top:18px">A record shows how work came together, not whose ideas it holds. Each tab above says what it can’t show. Writing done without an account stays in your own browser, so nobody else can check it.</p>'+
   '</section>'+
   '<section class="block wrap">'+
-    '<h2>What a recording can and can’t tell you</h2>'+
-    '<div class="two">'+
-      '<div><h3>It shows</h3><ul>'+
-        '<li>The order, pace and shape of the work, from first line to last.</li>'+
-        '<li>False starts, cuts and rewrites that a single paste would never leave behind.</li>'+
-        '<li>Anything brought in from outside, marked where it arrived.</li>'+
-      '</ul></div>'+
-      '<div><h3>It doesn’t show</h3><ul>'+
-        '<li>Whether someone retyped text an AI wrote.</li>'+
-        '<li>Whose ideas they were.</li>'+
-        '<li>Anything about work made outside Handproof. Pieces written without an account live in the writer’s own browser, so nobody else can check their records.</li>'+
-      '</ul></div>'+
-    '</div>'+
+    '<h2>For teachers</h2>'+
+    '<p>Students write assignments in Handproof and you watch how each one came together. Submissions are private to you and the student.</p>'+
+    '<p style="margin-top:16px"><a class="btn" href="#/teachers">How it works for teachers</a></p>'+
   '</section>'+
   '';
 
@@ -931,7 +917,7 @@ function viewLanding(){
       '<h3>'+c.title+'</h3>'+
       '<p>'+c.body+'</p>'+
       c.preview()+
-      '<p><strong>What counts as evidence</strong></p>'+
+      '<p><strong>It records</strong></p>'+
       '<ul>'+c.proof.map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ul>'+
       '<p class="limit">'+c.limit+'</p>';
   }
@@ -1526,7 +1512,7 @@ function viewAccount(){
     '<div class="wrap narrow">'+
       '<h1 id="ah">Sign in</h1>'+
       (arrivalNote?'<p role="status"><b>'+esc(arrivalNote)+'</b></p>':'')+
-      '<p>An account is the easiest way to store your work and let other people see it. What you write is recorded on Handproof’s server as you go, and a published piece gets a public link. You can still write without one, but it stays in your own browser.</p>'+
+      '<p>With an account, what you write is saved as you go and a published piece gets a public link. Without one, writing stays in your own browser.</p>'+
       '<form id="af" novalidate>'+
         '<div class="only-up" hidden><label for="dn">Name shown on your pieces</label>'+
         '<input class="title-input small" id="dn" type="text" maxlength="60" autocomplete="name"></div>'+
@@ -2258,7 +2244,7 @@ function viewMake(id){
     return;
   }
   if(!user){
-    app.innerHTML='<div class="wrap narrow"><h1>Share a work</h1><p>Sign in to upload art, photos, music or film with the files that show how it was made.</p><p class="muted">An account is the easiest way to keep your work safe, get a public link, and let other people see it. It’s free and takes a minute.</p><p><a class="btn primary" href="#/account">Sign in or create an account</a></p></div>';
+    app.innerHTML='<div class="wrap narrow"><h1>Upload a work</h1><p>Sign in to upload art, photos, music or film with the files that show how it was made. It’s free and takes a minute.</p><p><a class="btn primary" href="#/account">Sign in or create an account</a></p></div>';
     return;
   }
   if(!id) return makeStart();
@@ -2705,7 +2691,7 @@ function ownerVisHTML(d){
   return '<div class="panel" id="vispanel"><h2>Sharing</h2>'+visPickerHTML('vis',d.visibility||'public')+
     '<p><button class="btn" type="button" id="vissave">Save</button> <span class="muted" id="vismsg" role="status" aria-live="polite"></span></p>'+
     (d.kind==='music'?'<label for="relin">Link to the released track <span class="muted">(optional, https only)</span></label><div class="linkbox"><input class="title-input small" id="relin" type="url" maxlength="263" placeholder="https://" value="'+esc(d.release_url||'')+'"> <button class="btn" type="button" id="relsave">Save link</button></div>':'')+
-    '<div class="linkbox"><input class="title-input small" id="vislink" type="text" readonly aria-label="Link to this page" value="'+esc(shareUrl(d.kind?'m':'p',d.id))+'"> <button class="btn" type="button" id="vscopy">Copy link</button></div></div>';
+    '<div class="linkbox"><input class="title-input small" id="vislink" type="text" readonly aria-label="Link to this page" value="'+esc(shareUrl(d.kind?'m':'p',d.id))+'"> <button class="btn" type="button" id="vscopy">Copy link</button> <button class="btn" type="button" id="vsdesc">Copy for a video description</button></div></div>';
 }
 function wireOwnerVis(kind,id,isAlive){
   var save=document.getElementById('vissave'); if(!save) return;
@@ -2727,6 +2713,10 @@ function wireOwnerVis(kind,id,isAlive){
   document.getElementById('vscopy').addEventListener('click',function(){
     var el=document.getElementById('vislink'); el.focus(); el.select();
     copyText(el.value,msg,'Copied the link');
+  });
+  var dsc=document.getElementById('vsdesc');
+  if(dsc) dsc.addEventListener('click',function(){
+    copyText('How I made this, with the process files and replay: '+document.getElementById('vislink').value,msg,'Copied a line for your video description');
   });
 }
 function safeUrl(u){ return /^https?:\/\/[^\s]+$/i.test(u||''); }
@@ -2811,6 +2801,51 @@ function showDraftConflict(pieceId){
     this.disabled=true; var m=document.getElementById('cfmsg'); m.textContent='Loading…';
     resumeOnThisDevice(pieceId).catch(function(e){ document.getElementById('usesrv').disabled=false; m.textContent=failText(e); });
   });
+}
+
+/* ---------- for creators ---------- */
+function viewCreators(){
+  document.title='For creators · Handproof';
+  app.innerHTML=
+  '<div class="wrap hero">'+
+    '<h1>Show how you made it.</h1>'+
+    '<p class="lede">Put a link in your video or post description. Viewers land on a page with your process: drafts, takes, project files and the finished work, each stamped with a time you can’t edit afterwards. They can vote and comment right there.</p>'+
+    '<div class="cta-row"><a class="btn primary" href="#/make">Upload a work</a><a class="btn" href="#/write">Write a piece</a></div>'+
+    '<p class="muted hero-note">Free. You need an account to publish.</p>'+
+  '</div>'+
+  '<section class="block wrap">'+
+    '<h2>How to use it</h2>'+
+    '<ol class="steps">'+
+      '<li><b>Upload as you work.</b> Add sketches, rough cuts, stems and project files, then the finished piece. Writers can write in the editor and publish the replay.</li>'+
+      '<li><b>Copy your link.</b> On your published work, open Sharing and press “Copy for a video description”. It gives you one line with your link.</li>'+
+      '<li><b>Paste it in your description.</b> The link shows a preview card on social and chat apps. Viewers see the process, and can thumbs up or down and comment.</li>'+
+    '</ol>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>What it can and can’t tell viewers</h2>'+
+    '<div class="two">'+
+      '<div><h3>It shows</h3><ul>'+
+        '<li>The order the files arrived in, and that none changed after upload.</li>'+
+        '<li>Work in progress, original files and project files next to the final.</li>'+
+        '<li>For writing, a replay with anything pasted in marked.</li>'+
+      '</ul></div>'+
+      '<div><h3>It doesn’t show</h3><ul>'+
+        '<li>That no AI was involved. Someone could upload progress shots made afterwards, or retype AI text.</li>'+
+        '<li>Whose idea it was.</li>'+
+      '</ul></div>'+
+    '</div>'+
+    '<p>So it’s evidence, not a certificate. It helps most when your process is hard to fake in bulk: layered project files, raw footage, multiple takes, long edit histories.</p>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<h2>Questions creators ask</h2>'+
+    '<details class="how"><summary>Can viewers rate and comment?</summary><p>Yes. Signed-in viewers can give a thumbs up or down and leave comments on any public piece or work. Counts are public; who voted isn’t. You can also report anything that looks wrong.</p></details>'+
+    '<details class="how"><summary>Can I keep it unlisted?</summary><p>Yes. “Link only” keeps it out of Browse, so only people with your link can find it. That’s the usual choice for a video description.</p></details>'+
+    '<details class="how"><summary>What about my files?</summary><p>Everything you upload to a public work becomes public. Photos can carry location data, and Handproof offers to remove it first. Don’t upload anything you aren’t ready to show.</p></details>'+
+    '<details class="how"><summary>Is there a size limit?</summary><p>Files can be up to 50 MB each, so for video use short clips or lower-resolution copies.</p></details>'+
+  '</section>'+
+  '<section class="block wrap">'+
+    '<p><a class="btn primary" href="#/make">Upload a work</a></p><div class="gap"></div>'+
+  '</section>';
 }
 
 /* ---------- for teachers ---------- */
@@ -3253,6 +3288,7 @@ function route(){
   else if(a==='make'){ var mid=b; try{ mid=decodeURIComponent(b); }catch(e){} viewMake(mid); }
   else if(a==='m'){ var xid=b; try{ xid=decodeURIComponent(b); }catch(e){} viewWork(xid); }
   else if(a==='w'){ var wid=b; try{ wid=decodeURIComponent(b); }catch(e){} viewWriter(wid); }
+  else if(a==='creators') viewCreators();
   else if(a==='teachers') viewTeachers();
   else if(a==='classes') viewClasses();
   else if(a==='join'){ var jc=b; try{ jc=decodeURIComponent(b); }catch(e){} viewJoin(jc); }

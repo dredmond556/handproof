@@ -60,6 +60,8 @@ const robots = (page) => page.$('meta[name="robots"][data-dyn]');
   ok(/Open Harbor/.test(await ps.textContent('#rows')), 'and it is listed again');
   await pa.click('#vscopy'); await pa.waitForTimeout(300);
   ok(/Copied/.test(await pa.textContent('#vismsg')), 'Copy link confirms');
+  await pa.click('#vsdesc'); await pa.waitForTimeout(300);
+  ok(/video description/.test(await pa.textContent('#vismsg')), 'Copy for a video description confirms');
 
   // account list shows the chip
   await pa.goto(base + '#/account'); await pa.waitForTimeout(1200);
