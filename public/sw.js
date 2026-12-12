@@ -1,6 +1,6 @@
 /* Handproof service worker: lets the app be installed and opens the page shell when offline.
    It only ever handles same-origin GET requests. Sign-in, data and files go straight to the server and are never cached here. */
-var VERSION = 'handproof-v1';
+var VERSION = 'handproof-v2';
 var SHELL = ['./', 'favicon.svg', 'manifest.webmanifest', 'vendor/supabase.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -17,6 +17,7 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/sw.js')) return;
+  if (url.pathname.indexOf('/s/') === 0 || url.pathname.indexOf('/api/') === 0) return;  /* link-preview pages go straight to the server */
   if (req.mode === 'navigate') {
     /* the page itself: always try the network first so updates arrive, fall back to the saved copy */
     e.respondWith(fetch(req).then(function (res) {

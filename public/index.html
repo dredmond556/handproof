@@ -7,9 +7,18 @@
 <meta name="description" content="Handproof keeps the record of how writing, art, photos, music and films were made, so anyone can see the process instead of trusting a detector’s score.">
 <meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Handproof: proof that a person made it">
-<meta property="og:description" content="Write in Handproof and the revision history is recorded. Readers can replay how the piece came together.">
-<meta name="twitter:card" content="summary">
+<meta property="og:site_name" content="Handproof">
+<meta property="og:url" content="https://handproof.ai/">
+<meta property="og:title" content="Handproof: see how it was made">
+<meta property="og:description" content="Writing, art, photos, music and film shared with a record of how they were made, so you can see the process instead of trusting a detector’s score.">
+<meta property="og:image" content="https://handproof.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Handproof: see how it was made">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Handproof: see how it was made">
+<meta name="twitter:description" content="Writing, art, photos, music and film shared with a record of how they were made, so you can see the process instead of trusting a detector’s score.">
+<meta name="twitter:image" content="https://handproof.ai/og.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -1392,6 +1401,8 @@ function viewPiece(id){
 }
 
 /* ---------- public piece (served from the server record) ---------- */
+/* addresses with a # don't carry link previews, so shared links go through /s/..., which holds the preview and then opens the page */
+function shareUrl(kind,id){ return location.origin+'/s/'+kind+'/'+encodeURIComponent(id); }
 function copyText(text,el,okMsg){
   function done(ok){ el.textContent=ok?okMsg:'Couldn’t copy. Select it and copy it by hand.'; }
   try{
@@ -1478,7 +1489,7 @@ function viewPublic(id){
     if(priv) return;
     wireOwnerVis('piece',d.id,function(){ return alive; });
     mountFeedback(document.getElementById('fb'),'piece',d.id,function(){ return alive; });
-    document.getElementById('link').addEventListener('click',function(){ copyText(location.href,c,'Copied the link'); });
+    document.getElementById('link').addEventListener('click',function(){ copyText(shareUrl('p',d.id),c,'Copied the link'); });
     var rf=document.getElementById('reportform'), ro=document.getElementById('reportopen'), rm=document.getElementById('rmsg');
     function toggle(open){ rf.hidden=!open; ro.setAttribute('aria-expanded',open?'true':'false'); if(open) document.getElementById('rr').focus(); }
     ro.addEventListener('click',function(){ rm.textContent=''; toggle(rf.hidden); });
@@ -2646,7 +2657,7 @@ function viewWork(id){
       },function(){ chk.disabled=false; cm.textContent='Couldn’t load the files right now.'; });
     });
     var c=document.getElementById('copied');
-    document.getElementById('link').addEventListener('click',function(){ copyText(location.href,c,'Copied the link'); });
+    document.getElementById('link').addEventListener('click',function(){ copyText(shareUrl('m',d.id),c,'Copied the link'); });
     var rf=document.getElementById('reportform'), ro=document.getElementById('reportopen'), rm=document.getElementById('rmsg');
     function toggle(open){ rf.hidden=!open; ro.setAttribute('aria-expanded',open?'true':'false'); if(open) document.getElementById('rr').focus(); }
     ro.addEventListener('click',function(){ rm.textContent=''; toggle(rf.hidden); });
@@ -2694,7 +2705,7 @@ function ownerVisHTML(d){
   return '<div class="panel" id="vispanel"><h2>Sharing</h2>'+visPickerHTML('vis',d.visibility||'public')+
     '<p><button class="btn" type="button" id="vissave">Save</button> <span class="muted" id="vismsg" role="status" aria-live="polite"></span></p>'+
     (d.kind==='music'?'<label for="relin">Link to the released track <span class="muted">(optional, https only)</span></label><div class="linkbox"><input class="title-input small" id="relin" type="url" maxlength="263" placeholder="https://" value="'+esc(d.release_url||'')+'"> <button class="btn" type="button" id="relsave">Save link</button></div>':'')+
-    '<div class="linkbox"><input class="title-input small" id="vislink" type="text" readonly aria-label="Link to this page" value="'+esc(location.href)+'"> <button class="btn" type="button" id="vscopy">Copy link</button></div></div>';
+    '<div class="linkbox"><input class="title-input small" id="vislink" type="text" readonly aria-label="Link to this page" value="'+esc(shareUrl(d.kind?'m':'p',d.id))+'"> <button class="btn" type="button" id="vscopy">Copy link</button></div></div>';
 }
 function wireOwnerVis(kind,id,isAlive){
   var save=document.getElementById('vissave'); if(!save) return;
@@ -2753,11 +2764,14 @@ function viewWriter(id){
       (d.bio?'<p class="pf-bio">'+esc(d.bio)+'</p>':'')+
       links.join('')+
       (d.mine?'<p><a class="btn" id="editpf" href="#/account">Edit profile</a> <span class="muted">Change your name, bio, links and who can find this page.</span></p>':'')+
+      (d.visibility!=='private'?'<p><button class="linkbtn" type="button" id="plink">Copy link to this page</button> <span class="muted" id="plmsg" role="status" aria-live="polite"></span></p>':'')+
       (user&&!d.mine?'<p id="blkrow">'+(d.blocked?'<span class="chip">Blocked</span> <span class="muted">You don’t see their work or comments.</span> ':'')+'<button class="linkbtn" type="button" id="blkbtn">'+(d.blocked?'Unblock this person':'Block this person')+'</button> <span class="muted" id="blkmsg" role="status" aria-live="polite"></span></p>':'')+
       '<h2 style="margin-top:34px">'+((list.length||(d.works||[]).length)?'Published work':'No published work yet')+'</h2>'+
       '<div class="grid" id="wgrid">'+(d.works||[]).map(workTileHTML).join('')+list.map(tileHTML).join('')+'</div>'+
     '</div>';
     hydrateImages(document.getElementById('wgrid'));
+    var pl=document.getElementById('plink');
+    if(pl) pl.addEventListener('click',function(){ copyText(shareUrl('w',d.id),document.getElementById('plmsg'),'Copied the link'); });
     var bb=document.getElementById('blkbtn');
     if(bb) bb.addEventListener('click',function(){
       var msg=document.getElementById('blkmsg');
