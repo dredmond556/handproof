@@ -3281,3 +3281,82 @@ revoke execute on function public.piece_head(uuid) from public, anon, authentica
 revoke execute on function public.resume_piece(uuid) from public, anon, authenticated;
 grant execute on function public.piece_head(uuid) to authenticated;
 grant execute on function public.resume_piece(uuid) to authenticated;
+
+
+-- =====================================================================
+-- Part 12: vote counts on Browse tiles, works and writer pages
+-- =====================================================================
+
+create or replace function public.list_public_pieces(p_limit int default 24, p_offset int default 0) returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.published_at desc), '[]'::jsonb)
+  from (
+    select pc.id, pc.title, coalesce(pr.display_name, 'Writer') as author, public.listed_author(pc.author_id) as author_id, pc.published_at,
+           pc.active_seconds, pc.word_count, pc.pasted_chars, pc.paste_events, pc.suspect_batches,
+           jsonb_array_length(pc.replay -> 'snapshots') as snapshot_count, pc.spark, pc.band_times,
+           (select count(*) from public.reactions r where r.piece_id = pc.id and r.value = 1) as up,
+           (select count(*) from public.reactions r where r.piece_id = pc.id and r.value = -1) as down
+      from public.pieces pc
+      left join public.profiles pr on pr.id = pc.author_id
+     where pc.status = 'published' and pc.visibility = 'public'
+       and not exists (select 1 from public.blocks b where b.blocker_id = auth.uid() and b.blocked_id = pc.author_id)
+     order by pc.published_at desc
+     limit least(greatest(p_limit, 1), 50) offset greatest(p_offset, 0)
+  ) x
+$$;
+
+create or replace function public.work_rows(p_author uuid, p_kind text, p_limit int, p_offset int) returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.published_at desc), '[]'::jsonb)
+  from (
+    select w.id, w.kind, w.title, coalesce(pr.display_name, 'Creator') as author, public.listed_author(w.author_id) as author_id, w.published_at,
+           (select count(*) from public.work_items i where i.work_id = w.id and i.role in ('process', 'original', 'project', 'live')) as process_count,
+           (select count(*) from public.work_items i where i.work_id = w.id and i.role = 'live') as live_count,
+           round(extract(epoch from (w.last_received_at - w.first_received_at))) as span_seconds,
+           (select i.path from public.work_items i where i.work_id = w.id and i.role = 'thumb' order by i.seq limit 1) as thumb_path,
+           (select i.path from public.work_items i where i.work_id = w.id and i.role = 'final' order by i.seq limit 1) as final_path,
+           (select i.mime from public.work_items i where i.work_id = w.id and i.role = 'final' order by i.seq limit 1) as final_mime,
+           (select count(*) from public.reactions r where r.work_id = w.id and r.value = 1) as up,
+           (select count(*) from public.reactions r where r.work_id = w.id and r.value = -1) as down
+      from public.works w
+      left join public.profiles pr on pr.id = w.author_id
+     where w.status = 'published' and w.visibility = 'public'
+       and (p_author is null or w.author_id = p_author)
+       and (p_kind is null or w.kind = p_kind)
+       and not exists (select 1 from public.blocks b where b.blocker_id = auth.uid() and b.blocked_id = w.author_id)
+     order by w.published_at desc
+     limit least(greatest(p_limit, 1), 50) offset greatest(p_offset, 0)
+  ) x
+$$;
+
+create or replace function public.get_public_profile(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare pr public.profiles%rowtype;
+begin
+  select * into pr from public.profiles where id = p_id;
+  if not found then return null; end if;
+  if pr.visibility = 'private' and pr.id is distinct from auth.uid() then return null; end if;
+  return jsonb_build_object(
+    'id', pr.id, 'name', pr.display_name, 'bio', pr.bio, 'website', pr.website, 'contact', pr.contact,
+    'visibility', pr.visibility, 'mine', coalesce(pr.id = auth.uid(), false),
+    'blocked', exists (select 1 from public.blocks b where b.blocker_id = auth.uid() and b.blocked_id = pr.id),
+    'joined', pr.created_at,
+    'pieces', coalesce((
+      select jsonb_agg(to_jsonb(x) order by x.published_at desc)
+      from (
+        select pc.id, pc.title, pr.display_name as author, null::uuid as author_id, pc.published_at,
+               pc.active_seconds, pc.word_count, pc.pasted_chars, pc.paste_events, pc.suspect_batches,
+               jsonb_array_length(pc.replay -> 'snapshots') as snapshot_count, pc.spark, pc.band_times,
+           (select count(*) from public.reactions r where r.piece_id = pc.id and r.value = 1) as up,
+           (select count(*) from public.reactions r where r.piece_id = pc.id and r.value = -1) as down
+          from public.pieces pc
+         where pc.author_id = pr.id and pc.status = 'published' and pc.visibility = 'public'
+         order by pc.published_at desc limit 50
+      ) x), '[]'::jsonb),
+    'works', public.work_rows(pr.id, null, 50, 0)
+  );
+end
+$$;

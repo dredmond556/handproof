@@ -395,6 +395,10 @@
   .tile, .artist{background:var(--surface); border:1px solid var(--line); border-radius:14px; transition:transform .15s ease, border-color .15s ease;}
   .tile:hover, .artist:hover{border-color:var(--accent); transform:translateY(-2px);}
   .tile h3{font-size:18px;}
+  .tvotes{display:flex; gap:16px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); color:var(--stone); font-size:15px;}
+  .tv{display:inline-flex; align-items:center; gap:7px;}
+  .tv svg{width:18px; height:18px;}
+  .tv b{font-weight:700; font-variant-numeric:tabular-nums; color:var(--ink);}
   .tile-body{padding:14px 16px 16px;}
   .wk-thumb{background:var(--raise);}
   .stat, .codebox{background:var(--surface);}
@@ -715,7 +719,8 @@ function cloudPiece(r){
     pasted:Number(r.pasted_chars)||0, pasteEvents:r.paste_events||0,
     createdAt:r.published_at?Date.parse(r.published_at):0,
     snapshots:(r.band_times||[]).map(function(t){ return {t:t,text:'',paste:0}; }),
-    snapCount:r.snapshot_count||0, series:r.spark||[], suspect:r.suspect_batches||0
+    snapCount:r.snapshot_count||0, series:r.spark||[], suspect:r.suspect_batches||0,
+    up:r.up==null?null:Number(r.up), down:r.down==null?null:Number(r.down)
   };
 }
 
@@ -1349,12 +1354,17 @@ function viewEditor(){
 
 /* ---------- browse ---------- */
 function pasteChip(p){ return p.pasted>0?'<span class="chip flag">'+chars(p.pasted)+' pasted</span>':'<span class="chip good">No pasted text</span>'; }
+function votesHTML(up,down){
+  if(up==null||down==null) return '';
+  return '<div class="tvotes" role="img" aria-label="'+plural(up,'thumbs up').replace('thumbs ups','thumbs up')+', '+plural(down,'thumbs down').replace('thumbs downs','thumbs down')+'">'+
+    '<span class="tv up">'+ICON_UP+'<b>'+up+'</b></span><span class="tv down">'+ICON_DOWN+'<b>'+down+'</b></span></div>';
+}
 function tileHTML(p){
   return '<a class="tile" href="#/'+(p.cloud?'p':'piece')+'/'+encodeURIComponent(p.id)+'">'+
     '<div class="spark">'+sparkSVG(p)+'</div>'+
     '<div class="tile-body"><h3>'+esc(p.title)+'</h3><p class="by">by '+esc(p.author)+'</p>'+
     '<div class="facts"><span>'+fmtDur(p.activeSeconds)+' of writing</span><span>'+plural(p.snapCount||p.snapshots.length,'snapshot')+'</span>'+pasteChip(p)+
-    (p.suspect>0?'<span class="chip flag">Timing flagged</span>':'')+(p.demo?'<span class="chip">Sample</span>':'')+'</div></div></a>';
+    (p.suspect>0?'<span class="chip flag">Timing flagged</span>':'')+(p.demo?'<span class="chip">Sample</span>':'')+'</div>'+votesHTML(p.up,p.down)+'</div></a>';
 }
 function subnavHTML(cur){
   return '<nav class="subnav" aria-label="Browse by"><a href="#/browse"'+(cur==='work'?' aria-current="page"':'')+'>Work</a><a href="#/artists"'+(cur==='artists'?' aria-current="page"':'')+'>Artists</a></nav>';
@@ -2249,7 +2259,7 @@ function workTileHTML(w){
     '<div class="tile-body"><h3>'+esc(w.title)+'</h3><p class="by">by '+esc(w.author)+'</p>'+
     '<div class="facts"><span class="chip '+(KIND_CHIP[w.kind]||'')+'">'+esc(k.name)+'</span>'+
     '<span>'+plural(Number(w.process_count)||0,'process file')+'</span>'+
-    (Number(w.span_seconds)>0?'<span>over '+fmtDur(Number(w.span_seconds))+'</span>':'')+'</div></div></a>';
+    (Number(w.span_seconds)>0?'<span>over '+fmtDur(Number(w.span_seconds))+'</span>':'')+'</div>'+votesHTML(w.up==null?null:Number(w.up),w.down==null?null:Number(w.down))+'</div></a>';
 }
 
 /* ---------- feedback: thumbs up or down, and comments (no votes on comments) ---------- */
