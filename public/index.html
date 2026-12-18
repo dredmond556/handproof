@@ -356,6 +356,19 @@
   .subnav a{background:var(--raise);}
   .rbtn{background:transparent; border-color:var(--line-strong);}
   .rbtn:hover{border-color:var(--accent);}
+  .votebar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:22px 0; padding:14px 18px; background:var(--surface); border:1px solid var(--line); border-radius:14px;}
+  .vote-q{font-weight:700; font-stretch:106%; margin-right:6px;}
+  .rbtn.big{font-size:18px; padding:11px 22px; gap:10px; border-width:2px;}
+  .rbtn.big svg{width:24px; height:24px;}
+  .rbtn.big.up:hover{border-color:var(--good); color:var(--good);}
+  .rbtn.big.down:hover{border-color:var(--flag); color:var(--flag);}
+  .rbtn.big.up[aria-pressed="true"]{background:var(--good); border-color:var(--good); color:#0B2418;}
+  .rbtn.big.down[aria-pressed="true"]{background:var(--flag); border-color:var(--flag); color:#3A0B14;}
+  .vote-c{margin-left:auto; color:var(--stone); font-weight:600; font-size:15px; text-decoration:none;}
+  .vote-c:hover{color:var(--ink); text-decoration:underline;}
+  .vote-msg{flex-basis:100%; font-size:14px; margin:0;}
+  .vote-msg:empty{display:none;}
+  .cm-h{font-size:24px; margin:30px 0 14px;}
   .kind:has(input:checked){border-color:var(--accent);}
 
   .replay{border:1px solid var(--line-strong); background:var(--surface);}
@@ -390,6 +403,35 @@
   textarea.draft{background:#0E1115;}
   .danger-zone{border-color:rgba(255,138,152,.45);}
   @media (prefers-reduced-motion:reduce){ .tile, .artist{transition:none;} .tile:hover, .artist:hover{transform:none;} }
+
+  /* ---------- Polish: one type scale, calmer links, steadier spacing ---------- */
+  h1{font-size:clamp(34px,4.2vw,48px); margin:52px 0 14px; letter-spacing:-.03em;}
+  h2{font-size:clamp(23px,2.6vw,30px); margin:0 0 14px;}
+  h2.sect{margin-top:44px;}
+  section.block h2{font-size:clamp(28px,3.4vw,40px); margin-bottom:20px;}
+  section.block{padding-top:84px;}
+  .hero h1{font-size:clamp(40px,7.4vw,92px);}
+  h3{font-size:19px;}
+  p{color:#D5DBE2;}
+  .muted, .byline, .tile .by, .small-note{color:var(--stone);}
+  .lede{color:#C5CDD6;}
+  a{text-decoration-color:var(--line-strong); text-underline-offset:3px;}
+  a:hover{text-decoration-color:currentColor;}
+  .rowitem a, .artist, .tile, .subnav a, .top nav a, .brand, .btn, .crumb a, .cm-head a{text-decoration:none;}
+  .rowitem a:hover{text-decoration:underline;}
+  .rowitem a[href*="delete"], .linkbtn.danger{color:var(--flag); text-decoration:none;}
+  .linkbtn{text-decoration-color:var(--line-strong);}
+  .btn{border-radius:10px; padding:11px 20px;}
+  input[type=text], input[type=search], input[type=email], input[type=password], input[type=url], textarea, select{border-radius:10px;}
+  .panel, .rows, fieldset.vis, .craft-panel, .tile, .artist, .replay{border-radius:14px;}
+  label{margin:20px 0 6px; font-size:14.5px; color:#C9D1D9;}
+  .actions{margin:26px 0 56px;}
+  footer{margin-top:84px; padding:26px 0 40px;}
+  footer .foot-links a{text-decoration:none; color:var(--stone);}
+  footer .foot-links a:hover{color:var(--ink); text-decoration:underline;}
+  .foot-links{margin-top:10px;}
+  .foot-links a{margin-right:20px;}
+  .chip{letter-spacing:.005em;}
 
   @media (max-width:860px){
     .crafts{grid-template-columns:1fr;}
@@ -1514,6 +1556,7 @@ function viewPublic(id){
         ? '<p class="banner bad">Pasted text: about '+chars(pasted)+' in '+plural(d.paste_events,'paste')+'. Each one is marked on the chart.</p>'
         : '')+
       '<p class="sumline"><b>'+d.word_count+' words</b>, '+fmtDur(d.active_seconds)+' of active writing, '+plural(d.deletions,'deletion')+(pasted>0?'.':'. No pasted text was recorded.')+'</p>'+
+      (priv?'':'<div id="vote"></div>')+
       '<div id="rp"></div>'+
       '<div class="panel verify" id="verify">'+
         '<h2>Is this record intact?</h2>'+ver+
@@ -1702,7 +1745,7 @@ function viewAccount(){
     '<div id="cl"><p class="muted">Loading…</p></div>'+
     '<h2 style="margin-top:34px">Your art, photos, music and film</h2>'+
     '<div id="wl"><p class="muted">Loading…</p></div>'+
-    '<div class="row" style="margin-top:10px"><a class="btn" href="#/make">Share a work</a> <a class="btn" href="#/classes">Your classes</a></div>'+
+    '<div class="row" style="margin-top:10px"><a class="btn" href="#/make">Upload a work</a> <a class="btn" href="#/classes">Your classes</a></div>'+
     (arrivalNote?'<p role="status"><b>'+esc(arrivalNote)+'</b></p>':'')+
     '<div class="actions" style="margin-bottom:30px"><button class="btn" id="signout" type="button">Sign out</button></div>'+
     '<div class="panel" id="blkpanel">'+
@@ -2228,13 +2271,7 @@ function mountFeedback(root,kind,id,isAlive){
   function build(){
     built=true;
     root.innerHTML=
-      '<h2>Feedback</h2>'+
-      '<div class="react" role="group" aria-label="Rate this '+(kind==='piece'?'piece':'work')+'">'+
-        '<button type="button" class="rbtn" id="rup">'+ICON_UP+'<span id="nup">0</span></button>'+
-        '<button type="button" class="rbtn" id="rdown">'+ICON_DOWN+'<span id="ndown">0</span></button>'+
-        '<span class="muted" id="fmsg" role="status" aria-live="polite"></span>'+
-      '</div>'+
-      '<h3 class="cm-h" id="cmh">Comments</h3>'+
+      '<h2 class="cm-h" id="cmh">Comments</h2>'+
       (user
         ? '<form id="cform" novalidate><label class="sr" for="cb">Add a comment</label>'+
             '<textarea id="cb" class="cm-in" maxlength="1000" placeholder="Add a comment"></textarea>'+
@@ -2244,6 +2281,16 @@ function mountFeedback(root,kind,id,isAlive){
         '<select id="csort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></div>'+
       '<ul class="cm-list" id="clist"></ul>'+
       '<p><button class="btn" type="button" id="cmore" hidden>Show more comments</button></p>';
+    var votehtml='<div class="votebar react" role="group" aria-label="Rate this '+(kind==='piece'?'piece':'work')+'">'+
+        '<span class="vote-q">What do you think?</span>'+
+        '<button type="button" class="rbtn big up" id="rup">'+ICON_UP+'<span id="nup">0</span></button>'+
+        '<button type="button" class="rbtn big down" id="rdown">'+ICON_DOWN+'<span id="ndown">0</span></button>'+
+        '<a class="vote-c" href="#/" id="vjump">Comments</a>'+
+        '<span class="muted vote-msg" id="fmsg" role="status" aria-live="polite"></span>'+
+      '</div>';
+    var host=document.getElementById('vote');
+    if(host) host.innerHTML=votehtml; else root.insertAdjacentHTML('afterbegin',votehtml);
+    document.getElementById('vjump').addEventListener('click',function(e){ e.preventDefault(); var c=document.getElementById('cmh'); if(c){ c.scrollIntoView({behavior:'smooth',block:'start'}); } });
     function react(v){
       var m=document.getElementById('fmsg');
       if(!user){ m.innerHTML='<a href="#/account">Sign in</a> to react.'; return; }
@@ -2301,6 +2348,7 @@ function mountFeedback(root,kind,id,isAlive){
   }
   function paintList(){
     document.getElementById('cmh').textContent='Comments ('+fb.total+')';
+    var vj=document.getElementById('vjump'); if(vj) vj.textContent=fb.total===1?'1 comment':fb.total+' comments';
     document.getElementById('csortbox').hidden=fb.total<2;
     document.getElementById('csort').value=order;
     var list=document.getElementById('clist');
@@ -2335,7 +2383,7 @@ function viewMake(id){
   function makeStart(){
     app.innerHTML=
     '<div class="wrap narrow">'+
-      '<h1>Share a work</h1>'+
+      '<h1>Upload a work</h1>'+
       '<p>Upload your work and the files from each stage of making it. Handproof stamps every file with the server’s clock, links them together, and shows the result on a public page.</p>'+
       '<p class="muted">Step 1 of 2: name your work. On the next screen you’ll choose and upload your files.</p>'+
       '<form id="mf" novalidate>'+
@@ -2365,7 +2413,7 @@ function viewMake(id){
     function load(){
       return rpc('get_work',{p_work:wid}).then(function(r){
         if(!alive) return;
-        if(!r || !r.mine){ app.innerHTML='<div class="wrap narrow"><h1>That work isn’t here</h1><p>It may have been deleted.</p><p><a class="btn" href="#/make">Share a work</a></p></div>'; return; }
+        if(!r || !r.mine){ app.innerHTML='<div class="wrap narrow"><h1>That work isn’t here</h1><p>It may have been deleted.</p><p><a class="btn" href="#/make">Upload a work</a></p></div>'; return; }
         if(r.status!=='draft'){ location.hash='#/m/'+encodeURIComponent(wid); return; }
         d=r; render();
       },function(){ if(alive) app.innerHTML='<div class="wrap narrow"><h1>Couldn’t load this work</h1><p>Try again in a moment.</p></div>'; });
@@ -2633,6 +2681,7 @@ function viewWork(id){
       (d.description?'<p class="pf-bio">'+esc(d.description)+'</p>':'')+
       releaseHTML(d.release_url)+
       '<div id="main" class="work-main"></div>'+
+      '<div id="vote"></div>'+
       '<div class="panel verify" id="verify">'+
         '<h2>Server record</h2>'+ver+
         '<dl class="facts-list"><dt>Files</dt><dd>'+plural(shown.length,'file')+'</dd>'+liveFactsHTML(d.kind,items,v)+'<dt>Fingerprint</dt><dd class="fp" title="'+esc(v.head_hash||'')+'">'+esc((v.head_hash||'').slice(0,16))+'…</dd></dl>'+

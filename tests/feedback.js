@@ -18,7 +18,7 @@ async function signup(page, name, email) {
   await pa.waitForTimeout(1500);
   await pa.click('#publish'); await pa.waitForURL(/#\/p\//, { timeout: 8000 }); await pa.waitForTimeout(1000);
   const url = pa.url();
-  ok(await pa.isVisible('#fb .react') && (await pa.textContent('#nup')) === '0' && (await pa.textContent('#ndown')) === '0', 'the piece page shows thumbs up and down with counts');
+  ok(await pa.isVisible('.votebar') && (await pa.textContent('#nup')) === '0' && (await pa.textContent('#ndown')) === '0', 'the piece page shows thumbs up and down with counts');
 
   // signed-out visitor
   const S = await h.newPage(); const ps = S.page;

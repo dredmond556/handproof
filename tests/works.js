@@ -73,7 +73,7 @@ const hasExif = (b) => b.includes(Buffer.from('Exif\0\0', 'binary'));
   // public page
   ok((await page.textContent('h1')) === 'Harbor at dawn' && await page.isVisible('#verify .banner.good'), 'the work page shows the title and an intact record');
   ok(await page.evaluate(() => { const i = document.querySelector('.work-img'); return !!i && i.complete && i.naturalWidth > 0; }), 'the finished image loads from private storage via a signed link');
-  ok(await page.isVisible('#fb .react') && !!(await page.$('#cform')), 'a published work has thumbs and a comment box too');
+  ok(await page.isVisible('.votebar') && !!(await page.$('#cform')), 'a published work has thumbs and a comment box too');
   ok((await page.$$('#files .rowitem')).length === 2, 'the file list shows two files (previews are hidden)');
   await page.screenshot({ path: 'shots/w-public.png', fullPage: true });
   await page.click('#chk'); await page.waitForFunction(() => /match/.test(document.getElementById('chkmsg').textContent) && !document.getElementById('chk').disabled, null, { timeout: 8000 });
