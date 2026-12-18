@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Handproof</title>
 <meta name="description" content="Handproof keeps the record of how writing, art, photos, music and films were made, so anyone can see the process instead of trusting a detector’s score.">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#13161B">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Handproof">
 <meta property="og:url" content="https://handproof.ai/">
@@ -25,7 +25,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Handproof">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -308,6 +308,76 @@
   .panel .row{display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px;}
 
   footer{margin-top:96px; border-top:1px solid var(--line); padding:22px 0 34px; font-size:14px; color:var(--stone);}
+
+  /* ---------- Dark theme: charcoal chrome, work shown on paper ----------
+     Chrome (pages, cards, controls) is dark. Anything that draws the work itself
+     (charts, replay pages, sparklines) stays on light paper so the revision
+     colors keep their meaning. */
+  :root{
+    color-scheme:dark;
+    --white:#13161B; --surface:#1B2027; --raise:#262D36; --ink:#EAEEF3; --stone:#9BA6B3;
+    --line:#2C343E; --line-strong:#3E4854;
+    --paper:#FBFAF6; --on-paper:#1E2024;
+    --accent:#F6D955; --accent-hover:#FFE67A;
+    --blue-ink:#6CAEF0; --pink-ink:#F08BAE; --yellow-ink:#E7C64A; --green-ink:#7CCB68;
+    --flag:#FF8A98; --flag-bg:rgba(255,138,152,.14); --good:#6FDDA6; --good-bg:rgba(111,221,166,.14);
+  }
+  ::selection{background:var(--accent); color:var(--on-paper);}
+  ::placeholder{color:#6F7A87;}
+  :focus-visible{outline-color:var(--accent);}
+  .lede{color:#C5CDD6;}
+
+  .top{background:rgba(19,22,27,.94); -webkit-backdrop-filter:saturate(1.4) blur(10px); backdrop-filter:saturate(1.4) blur(10px);}
+  .top::before{content:""; display:block; height:4px; background:linear-gradient(90deg,#D9E8F8 0 20%,#FADCE5 20% 40%,#FCF2BC 40% 60%,#DAEED2 60% 80%,#F9CDBB 80% 100%);}
+  .brand svg rect{stroke:var(--ink);}
+  .top nav a:hover{background:var(--raise);}
+  .top nav a[aria-current="page"]{border-bottom-color:var(--accent);}
+
+  .btn{background:transparent; border-color:var(--line-strong); color:var(--ink);}
+  .btn:hover{background:var(--raise); border-color:#56626F;}
+  .btn.primary, .top nav a.btn.primary{background:var(--accent); border-color:var(--accent); color:var(--on-paper);}
+  .btn.primary:hover, .top nav a.btn.primary:hover{background:var(--accent-hover); border-color:var(--accent-hover);}
+  input[type=text], input[type=search], input[type=email], input[type=password], input[type=url], textarea, select{background:#0E1115; border-color:var(--line-strong); color:var(--ink);}
+  input:focus, textarea:focus, select:focus{border-color:var(--accent); box-shadow:0 0 0 3px rgba(246,217,85,.22);}
+  .chip{background:var(--raise);}
+  .filters .chip.on, .subnav a[aria-current], .rbtn[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--on-paper);}
+  .subnav a{background:var(--raise);}
+  .rbtn{background:transparent; border-color:var(--line-strong);}
+  .rbtn:hover{border-color:var(--accent);}
+  .kind:has(input:checked){border-color:var(--accent);}
+
+  .replay{border:1px solid var(--line-strong); background:var(--surface);}
+  .rp-play{background:var(--accent); color:var(--on-paper);}
+  .rp-play:hover{background:var(--accent-hover);}
+  .chart-plot{background:var(--paper);}
+  .chart-plot .ymax{color:#62656D;}
+  .trace, .head{stroke:var(--on-paper);}
+  .pastemark{stroke:#C2243B;}
+  .page{border-top-color:var(--line-strong); color:var(--on-paper);}
+  .spark{background:var(--paper);}
+
+  .craft-tab{background:var(--surface);}
+  .craft-tab:hover{background:var(--raise);}
+  .craft-tab[aria-selected="true"]{border-color:var(--tint,var(--ink)); color:var(--on-paper);}
+  .craft-tab[aria-selected="true"] span{color:#4A4D54;}
+  .craft-panel{border:1px solid var(--line); background:var(--surface);}
+  .preview{background:var(--surface);}
+  .notice, .prompt, .band{color:var(--on-paper);}
+  .avatar{color:var(--on-paper); border-color:var(--line-strong);}
+
+  .grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:16px;}
+  .tile, .artist{background:var(--surface); border:1px solid var(--line); border-radius:14px; transition:transform .15s ease, border-color .15s ease;}
+  .tile:hover, .artist:hover{border-color:var(--accent); transform:translateY(-2px);}
+  .tile h3{font-size:18px;}
+  .tile-body{padding:14px 16px 16px;}
+  .wk-thumb{background:var(--raise);}
+  .stat, .codebox{background:var(--surface);}
+  .codebox{background:var(--raise);}
+  .instr{background:var(--surface);}
+  .rows, .panel, fieldset.vis{background:var(--surface); border-color:var(--line);}
+  textarea.draft{background:#0E1115;}
+  .danger-zone{border-color:rgba(255,138,152,.45);}
+  @media (prefers-reduced-motion:reduce){ .tile, .artist{transition:none;} .tile:hover, .artist:hover{transform:none;} }
 
   @media (max-width:860px){
     .crafts{grid-template-columns:1fr;}
